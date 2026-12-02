@@ -237,3 +237,71 @@ async def compare_vehicles_matrix(ids: str):
 
     matched = [v for v in VERIFIED_INVENTORY if v["id"] in id_list]
     return APIEnvelope[List[Dict[str, Any]]](data=matched)
+
+
+@router.post("", response_model=APIEnvelope[Dict[str, Any]])
+async def create_vehicle(payload: Dict[str, Any]):
+    """
+    Create and add a new vehicle record to the verified inventory.
+    """
+    import uuid
+    new_vehicle = {
+        "id": str(uuid.uuid4()),
+        "make": payload.get("make", "Tata"),
+        "model": payload.get("model", "New Model"),
+        "variant": payload.get("variant", "Standard"),
+        "category": payload.get("category", "SUV"),
+        "body_type": payload.get("body_type", "SUV"),
+        "fuel_type": payload.get("fuel_type", "Petrol"),
+        "transmission": payload.get("transmission", "Manual"),
+        "ex_showroom_price": float(payload.get("ex_showroom_price", 1200000.0)),
+        "year": int(payload.get("year", 2026)),
+        "ncap_rating": int(payload.get("ncap_rating", 5)),
+        "mileage_kpl": float(payload.get("mileage_kpl")) if payload.get("mileage_kpl") else None,
+        "ev_range_km": float(payload.get("ev_range_km")) if payload.get("ev_range_km") else None,
+        "seating_capacity": int(payload.get("seating_capacity", 5)),
+        "engine_capacity_cc": int(payload.get("engine_capacity_cc")) if payload.get("engine_capacity_cc") else None,
+        "battery_capacity_kwh": float(payload.get("battery_capacity_kwh")) if payload.get("battery_capacity_kwh") else None,
+        "airbags_count": int(payload.get("airbags_count", 6)),
+        "ground_clearance_mm": int(payload.get("ground_clearance_mm", 200)),
+        "boot_space_litres": int(payload.get("boot_space_litres", 380)),
+        "warranty_years": int(payload.get("warranty_years", 3)),
+        "key_features": payload.get("key_features", ["Touchscreen Infotainment", "Dual Airbags", "Rear Camera"]),
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": payload.get("image_url", "/vehicles/tata_nexon.jpg")
+    }
+    VERIFIED_INVENTORY.insert(0, new_vehicle)
+    return APIEnvelope[Dict[str, Any]](data=new_vehicle)
+
+
+@router.put("/{id}", response_model=APIEnvelope[Dict[str, Any]])
+async def update_vehicle(id: str, payload: Dict[str, Any]):
+    """
+    Update specifications and details of an existing vehicle record.
+    """
+    for idx, v in enumerate(VERIFIED_INVENTORY):
+        if v["id"] == id:
+            updated = {**v, **payload, "id": id}
+            VERIFIED_INVENTORY[idx] = updated
+            return APIEnvelope[Dict[str, Any]](data=updated)
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Vehicle with ID '{id}' not found in inventory"
+    )
+
+
+@router.delete("/{id}", response_model=APIEnvelope[Dict[str, str]])
+async def delete_vehicle(id: str):
+    """
+    Delete a vehicle record from inventory.
+    """
+    for idx, v in enumerate(VERIFIED_INVENTORY):
+        if v["id"] == id:
+            deleted = VERIFIED_INVENTORY.pop(idx)
+            return APIEnvelope[Dict[str, str]](data={"message": f"Vehicle {deleted['make']} {deleted['model']} successfully removed", "id": id})
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Vehicle with ID '{id}' not found in inventory"
+    )
