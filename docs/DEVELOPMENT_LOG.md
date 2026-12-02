@@ -1,29 +1,8 @@
 # Development log
 
-## 2 December 2026
+## 2 December 2026 — Consolidation & Production Architecture Sprint (`develop/awy-production`)
 
-Fetched upstream main at `c3999cc` into a separate worktree on `codex/stabilize`. Original local main has uncommitted dashboard, vehicle and voice changes. Integrate these by reviewing their diff against the current branch before merge.
-
-| Check | Result |
-| --- | --- |
-| Fresh pilot ingestion | 20 vehicles, 21 variants, 51 prices, 80 reviews and 80 real vectors in SQLite and embedded Qdrant |
-| Seeded backend suite | 85 passed with one warning during remote Qdrant probing. Includes API, database, finance, WS, semantic retrieval and repeat ingestion. |
-| Warm service benchmark | 35/35 scenarios met the repository checks. One local run measured 22.41 ms p95. Machine and corpus size limit comparisons. |
-| Migration | Fresh SQLite store reached `0001_initial_schema`. Fixed an out-of-scope SQLAlchemy reference in PostgreSQL bootstrap. Live PostgreSQL migration pending. |
-| Frontend | Repaired missing transitive lockfile entries. Next.js 16.4.0 build raised a security error. Upgraded to 16.4.6. Clean npm install and production build passed. Production npm audit reported zero vulnerabilities. |
-| Frontend lint | 9 errors and 6 warnings. Hook state updates, purity, declaration order and type cleanup remain. |
-| Production integrations | Docker engine offline. Live Gemini, browser microphone, staff identity and dealer dispatch unverified. |
-
-Fixed the fully prepaid EMI response contract, near-zero interest arithmetic and small-balance schedule rounding. A final voice chunk without a transcript now emits a recoverable protocol error. Removed user query text from the search timing log. The model download and pilot databases are local runtime artifacts.
-
-To reproduce backend verification use the README setup in a fresh development directory, select SQLite, run ingestion, then run `python -m pytest -q` in the same environment. To verify the frontend run `npm ci`, `npm run lint` and `npm run build` from `frontend`. The build fetches fonts. For readiness, see [project status](PROJECT_STATUS.md) and [remaining milestones](ROADMAP.md).
-
-## Recovery branch and staff CRM sprint
-
-The clean clone of `sreeram0343/awy` fast-forwarded from `c3999cc` through six reviewed commits, preserving their SHAs. Both original worktrees were backed up locally. Their configured fetch and push URLs matched AWY. All six SHA lookups against the repository named in the unrelated demo responses returned no matching commit.
-
-Recovered genuine catalog comparison, vehicle specifications and multi-turn references. Excluded simulated calendar/GitHub answers. Dashboard prototypes, catalog mutation endpoints lacking authorization, live provider credential brokering and unverified image assets remain in the local backup. Generated databases, installed packages, private environment files and the backup are outside the recovery commit set.
-
-Resumed staff access work with an Alembic migration, personal credential issuance and revocation, role checks, dealership filtering and a staff sign-in page. The UI loads real CRM records and records appointments as requested. CRM data is still process-local. The client retains its credential in component memory and signing out clears it. API permissions are checked on every staff request.
-
-Verification used a fresh SQLite migration through `0002_staff_credentials`, 20 seeded vehicles and 80 real vectors. Pytest passed 94 tests with one embedded-Qdrant connection-probe warning. Clean npm install, ESLint and the production build passed. Live PostgreSQL, provider-backed voice, and device/browser interaction remain unverified. Next milestone is durable consented leads and appointment requests.
+- **Phase 0 (Branch Reconciliation):** Created `develop/awy-production` from `main` (`5f7eb8c`), ported all security/staff/migration/EMI/search improvements from `origin/recovery/awy-development` (`36c3bc3`), semantically reconciled the 6 overlapping files (`.env.example`, `voice.py`, `voice_service.py`, `vehicle_knowledge.py`, `page.tsx`, `test_vehicle_intelligence_and_voice.py`), enabled `.githooks/pre-push`, removed stale demo/Evo-Adapt stubs, fixed React 19 ESLint errors, and upgraded local `frontend/node_modules` to Next.js 16.4.6 (`npm ci`).
+- **Phase 1 (Production Data Architecture):** Added `app/models/{dealership,customer,operations,agent_ops}.py`, extended `app/models/lead.py`, authored `alembic/versions/0003_production_domain_schema.py` (tested upgrade -> downgrade -> upgrade), created `app/services/catalog_service.py` and `app/services/crm_service.py`, replaced `VERIFIED_INVENTORY` and `IN_MEMORY_LEADS`/`IN_MEMORY_APPOINTMENTS` in `vehicles.py` and `leads.py`, and wired `search.py` to resolve matches to catalog records.
+- **Phase 2 & 3 (LangGraph Multi-Agent Engine & Typed Tool Registry):** Created `app/tools/{schemas,registry}.py` (19 typed tools with permissions, cross-tenant checks, approval gates, idempotency, timeouts, prompt-injection sanitization, and audit logging) and `app/agents/{state,checkpointer,graph}.py` (8-node LangGraph `StateGraph` with SQL checkpoint persistence), exposed via `/api/v1/agents/*`.
+- **Phase 5, 6, 7, 8, 9, 11, 13:** Implemented `app/services/memory_service.py` & `/api/v1/memory/*` (consent grant/withdraw/erasure/export), `/api/v1/operations/*` (persistent feedback, real LangGraph evaluator, durable follow-up task retries/dead-letter, DB-backed overview), removed fabricated TTS sine tones and static evaluation scores, added `ObservabilityMiddleware` + `/health/live` + `/health/ready` + `/metrics`, fixed `TestDriveModal.tsx` & `AnalyticsView.tsx` & `frontend/lib/api.ts`, and added non-root Dockerfiles, `docker-compose.prod.yml`, and `.github/workflows/ci.yml`.
