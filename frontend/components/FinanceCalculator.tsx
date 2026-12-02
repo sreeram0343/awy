@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useId } from "react";
+import React, { useState, useId } from "react";
 import { Vehicle } from "./VehicleCard";
 
 interface FinanceCalculatorProps {
@@ -40,12 +40,14 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const consentCheckboxId = useId();
 
   // Sync when selectedVehicle changes
-  useEffect(() => {
+  const [previousSelection, setPreviousSelection] = useState(selectedVehicle);
+  if (selectedVehicle !== previousSelection) {
+    setPreviousSelection(selectedVehicle);
     if (selectedVehicle) {
       setExShowroomPrice(selectedVehicle.ex_showroom_price);
       setVehicleName(`${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.variant}`);
     }
-  }, [selectedVehicle]);
+  }
 
   // Tax and On-Road Calculations
   const rtoTaxRate = stateCode === "KL" ? 0.12 : stateCode === "KA" ? 0.14 : stateCode === "TN" ? 0.11 : 0.10;

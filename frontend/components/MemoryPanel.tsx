@@ -144,7 +144,7 @@ export const MemoryPanel: React.FC<MemoryPanelProps> = ({ language }) => {
               <label className="block text-slate-600 mb-1 font-medium">Category</label>
               <select
                 value={newCategory}
-                onChange={(e) => setNewCategory(e.target.value as any)}
+                onChange={(e) => setNewCategory(e.target.value as MemoryEntry["category"])}
                 className="w-full rounded-md border border-slate-200 bg-white px-3 py-2 text-xs focus:border-blue-600 focus:ring-1 focus:ring-blue-100 focus:outline-none"
               >
                 <option value="Preferences">Preferences</option>
