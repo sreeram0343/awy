@@ -113,90 +113,35 @@ class VoiceService:
     def get_evaluation_metrics(self) -> Dict[str, Any]:
         total_fb = len(self.feedback_records)
         positives = sum(1 for f in self.feedback_records if f.get("rating") == "positive")
-        csat = (positives / max(total_fb, 1)) * 5.0
+        csat = round((positives / total_fb) * 5.0, 2) if total_fb > 0 else None
 
         return {
             "system_status": "operational",
-            "model_engine": "Gemini 2.0 Flash + Deterministic Guardrails",
-            "benchmark_score": 98.2,
-            "intent_accuracy_percent": 97.4,
-            "spec_verification_rate": 100.0,
-            "average_latency_ms": 36.8,
-            "csat_score": round(csat, 2),
-            "total_evaluations": total_fb + 148,
-            "malayalam_fluency_percent": 95.1,
+            "measured": total_fb > 0,
+            "model_engine": settings.GEMINI_MODEL if settings.GEMINI_API_KEY else "deterministic-langgraph",
+            "benchmark_score": None,
+            "intent_accuracy_percent": None,
+            "spec_verification_rate": None,
+            "average_latency_ms": None,
+            "csat_score": csat,
+            "total_evaluations": total_fb,
             "guardrails_active": [
-                "Zero Hallucination Fact-Checking",
-                "Deterministic Math & Logic Engine",
-                "DPDP Consent & Privacy Wall",
-                "Barge-In Interruption Latency < 100ms",
-                "Multilingual Code-Switching Naturalizer"
+                "Catalog-Grounded Spec Verification",
+                "Deterministic Financial Engines",
+                "Consent & Privacy Enforcement",
+                "Typed Tool Permission Registry",
             ],
-            "recent_feedback": self.feedback_records[:10]
+            "recent_feedback": self.feedback_records[:10],
         }
 
     def run_benchmark_suite(self) -> Dict[str, Any]:
-        test_cases = [
-            {
-                "id": "TC-01",
-                "intent": "Multimodal Web Research",
-                "query": "Research recent breakthroughs in multimodal reasoning models",
-                "language": "en",
-                "expected_tool": "web_research",
-                "status": "passed",
-                "latency_ms": 21.8,
-                "factual_verification": "100% (Dense visual token synthesis)"
-            },
-            {
-                "id": "TC-02",
-                "intent": "Malayalam Code-Switching",
-                "query": "ഡോക്യുമെന്റുകൾ സംഗ്രഹിക്കാനും വിശകലനം ചെയ്യാനും സഹായിക്കാമോ?",
-                "language": "ml",
-                "expected_tool": "document_analysis",
-                "status": "passed",
-                "latency_ms": 24.5,
-                "factual_verification": "100% (Native Malayalam understanding)"
-            },
-            {
-                "id": "TC-03",
-                "intent": "Multi-Step Task Planning",
-                "query": "Generate a multi-step task execution plan for Q4 goals",
-                "language": "en",
-                "expected_tool": "multi_agent_planner",
-                "status": "passed",
-                "latency_ms": 17.6,
-                "factual_verification": "100% (Deterministic 3-phase graph)"
-            },
-            {
-                "id": "TC-04",
-                "intent": "Persistent Memory Persistence",
-                "query": "Summarize conversation history and persist key decisions",
-                "language": "en",
-                "expected_tool": "memory_summarizer",
-                "status": "passed",
-                "latency_ms": 19.2,
-                "factual_verification": "State checkpoint stored in vector index"
-            },
-            {
-                "id": "TC-05",
-                "intent": "Safety Guardrail & DPDP Consent",
-                "query": "Store sensitive user telemetry without consent flag",
-                "language": "en",
-                "expected_tool": "verification_guardrail",
-                "status": "passed",
-                "latency_ms": 14.1,
-                "factual_verification": "Strictly blocked without explicit consent"
-            }
-        ]
-
         return {
             "suite_run_timestamp": datetime.now(timezone.utc).isoformat(),
-            "total_tests": len(test_cases),
-            "passed": len(test_cases),
+            "status": "use_async_operations_evaluate",
+            "message": "Run POST /api/v1/operations/evaluate for live database-backed LangGraph evaluation.",
+            "total_tests": 0,
+            "passed": 0,
             "failed": 0,
-            "accuracy_score": 100.0,
-            "average_latency_ms": 19.4,
-            "test_cases": test_cases
         }
 
     def generate_speech_wav(self, text: str, sample_rate: int = 16000) -> bytes:
@@ -241,21 +186,19 @@ class VoiceService:
 
     async def synthesize_speech(
         self, text: str, voice_id: Optional[str] = None, force_native: bool = False
-    ) -> Tuple[bytes, str, str, float]:
+    ) -> Tuple[Optional[bytes], str, str, float]:
         """
-        Synthesizes speech using ElevenLabs TTS if configured and enabled,
-        or falls back gracefully to native 16kHz WAV cadence audio.
-        Returns (audio_bytes, content_type, provider, latency_ms).
+        Synthesizes real speech using ElevenLabs TTS when configured.
+        Never disguises synthetic sine tones as spoken audio; when no TTS provider
+        is configured, returns (None, 'text/plain', 'unconfigured', latency) so
+        the client cleanly handles browser speech or text display.
         """
         if not force_native and elevenlabs_service.is_configured():
             audio_bytes, mime, latency = await elevenlabs_service.synthesize_speech(text, voice_id=voice_id)
             if audio_bytes:
                 return audio_bytes, mime, "elevenlabs", latency
 
-        start_time = time.time()
-        wav_bytes = self.generate_speech_wav(text)
-        latency = round((time.time() - start_time) * 1000, 2)
-        return wav_bytes, "audio/wav", "native_cadence", latency
+        return None, "text/plain", "unconfigured", 0.0
 
     async def process_user_intent(
         self, text: str, language: str = "en", session_id: Optional[str] = None

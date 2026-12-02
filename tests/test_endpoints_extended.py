@@ -47,12 +47,13 @@ async def test_agent_feedback_and_evaluation():
         })
         assert fb_resp.status_code == 200
 
-        # Retrieve evaluation metrics
+        # Retrieve evaluation metrics (no fabricated scores)
         eval_resp = await ac.get("/api/v1/voice/evaluation")
         assert eval_resp.status_code == 200
         metrics = eval_resp.json()["data"]
-        assert "benchmark_score" in metrics
-        assert metrics["spec_verification_rate"] == 100.0
+        assert metrics["measured"] is True
+        assert metrics["total_evaluations"] >= 1
+        assert metrics["csat_score"] == 5.0
 
 
 @pytest.mark.asyncio

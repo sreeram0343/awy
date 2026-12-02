@@ -53,9 +53,9 @@ async def text_query_fallback(payload: VoiceTextRequest):
         session_id=payload.session_id
     )
 
-    # Synthesize audio (ElevenLabs if configured, or 16kHz WAV cadence audio)
+    # Synthesize speech audio via configured TTS provider (or None when unconfigured)
     audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
-    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else None
 
     tool_exec_obj = None
     if tool_trace:
@@ -66,6 +66,7 @@ async def text_query_fallback(payload: VoiceTextRequest):
         user_text=payload.text,
         response_text=response_text,
         audio_base64=audio_b64,
+        audio_provider=provider,
         language=payload.language,
         recommended_vehicles=recommended_vehicles,
         state="idle",
@@ -117,19 +118,20 @@ async def create_elevenlabs_session(agent_id: Optional[str] = None):
 @router.post("/elevenlabs/tts", response_model=APIEnvelope[ElevenLabsTTSResponse])
 async def synthesize_elevenlabs_tts(payload: ElevenLabsTTSRequest):
     """
-    Explicit ElevenLabs Text-to-Speech synthesis endpoint with safe fallback.
+    ElevenLabs Text-to-Speech synthesis endpoint. Returns null audio when provider is unconfigured.
     """
     audio_bytes, mime, provider, latency = await voice_service.synthesize_speech(
         text=payload.text,
         voice_id=payload.voice_id
     )
-    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else None
 
     res = ElevenLabsTTSResponse(
         audio_base64=audio_b64,
         content_type=mime,
         provider=provider,
-        latency_ms=latency
+        latency_ms=latency,
+        message=None if audio_b64 else "ElevenLabs TTS not configured; use client speech synthesis or text output."
     )
     return APIEnvelope[ElevenLabsTTSResponse](data=res)
 
@@ -183,8 +185,27 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
             "session_id": session.session_id
         })
 
+        max_payload_bytes = 262144
+        max_messages = 500
+        msg_count = 0
         while True:
             raw_msg = await websocket.receive_text()
+            msg_count += 1
+            if len(raw_msg.encode("utf-8")) > max_payload_bytes:
+                await websocket.send_json({
+                    "type": "error",
+                    "code": "payload_too_large",
+                    "message": "WebSocket payload exceeds 256 KB limit.",
+                })
+                continue
+            if msg_count > max_messages:
+                await websocket.send_json({
+                    "type": "error",
+                    "code": "session_limit_reached",
+                    "message": "Session message limit reached.",
+                })
+                await websocket.close(code=1008)
+                break
             try:
                 data = json.loads(raw_msg)
             except Exception:
@@ -259,17 +280,23 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                         "vehicles": vehicles
                     })
 
-                # Synthesize and stream speech audio
+                # Synthesize and stream speech audio only when a real TTS provider is configured
                 audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
-                audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-
-                await websocket.send_json({
-                    "type": "audio_chunk",
-                    "data": audio_b64,
-                    "mime_type": mime,
-                    "provider": provider,
-                    "sample_rate": 16000
-                })
+                if audio_bytes:
+                    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+                    await websocket.send_json({
+                        "type": "audio_chunk",
+                        "data": audio_b64,
+                        "mime_type": mime,
+                        "provider": provider,
+                        "sample_rate": 16000
+                    })
+                else:
+                    await websocket.send_json({
+                        "type": "audio_unavailable",
+                        "provider": provider,
+                        "message": "Server TTS provider not configured; render transcript or browser speech."
+                    })
 
                 session.state = "listening"
                 await websocket.send_json({
@@ -334,14 +361,19 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                         })
 
                     audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
-                    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-
-                    await websocket.send_json({
-                        "type": "audio_chunk",
-                        "data": audio_b64,
-                        "mime_type": mime,
-                        "provider": provider
-                    })
+                    if audio_bytes:
+                        audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+                        await websocket.send_json({
+                            "type": "audio_chunk",
+                            "data": audio_b64,
+                            "mime_type": mime,
+                            "provider": provider
+                        })
+                    else:
+                        await websocket.send_json({
+                            "type": "audio_unavailable",
+                            "provider": provider
+                        })
 
                     session.state = "listening"
                     await websocket.send_json({

@@ -48,15 +48,9 @@ async def test_voice_text_fallback_english():
         data = response.json()["data"]
         assert data["session_id"] == session_id
         assert len(data["response_text"]) > 10
-        assert data["audio_base64"] is not None
+        assert data["audio_provider"] == "unconfigured"
+        assert data["audio_base64"] is None
         assert len(data["recommended_vehicles"]) > 0
-
-        # Verify returned audio is a valid WAV container
-        raw_wav = base64.b64decode(data["audio_base64"])
-        with wave.open(io.BytesIO(raw_wav), "rb") as wf:
-            assert wf.getnchannels() == 1
-            assert wf.getsampwidth() == 2
-            assert wf.getframerate() == 16000
 
 
 @pytest.mark.asyncio
@@ -74,7 +68,8 @@ async def test_voice_text_fallback_malayalam():
         data = response.json()["data"]
         assert data["session_id"] == session_id
         assert len(data["response_text"]) > 0
-        assert data["audio_base64"] is not None
+        assert data["audio_provider"] == "unconfigured"
+        assert data["audio_base64"] is None
 
 
 def test_speech_wav_cadence_generator():

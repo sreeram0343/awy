@@ -194,11 +194,11 @@ async def test_elevenlabs_endpoints():
         sess_data = sess_resp.json()["data"]
         assert "status" in sess_data
 
-        # TTS fallback endpoint
+        # TTS endpoint reports unconfigured honestly instead of generating artificial tones
         tts_resp = await ac.post("/api/v1/voice/elevenlabs/tts", json={
             "text": "Testing ElevenLabs voice integration pipeline."
         })
         assert tts_resp.status_code == 200
         tts_data = tts_resp.json()["data"]
-        assert "audio_base64" in tts_data
-        assert len(tts_data["audio_base64"]) > 50
+        assert tts_data["provider"] == "unconfigured"
+        assert tts_data["audio_base64"] is None
