@@ -5,6 +5,7 @@ from app.models.spec import Spec
 from app.models.pricing import PriceHistory
 from app.models.review import Review
 from app.models.lead import Lead
+from app.models.staff import StaffCredential
 
 __all__ = [
     "Base",
@@ -14,4 +15,5 @@ __all__ = [
     "PriceHistory",
     "Review",
     "Lead",
+    "StaffCredential",
 ]

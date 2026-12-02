@@ -250,7 +250,7 @@ export const VehicleDetailsModal: React.FC<VehicleDetailsModalProps> = ({
               ].map((tab) => (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
+                  onClick={() => setActiveTab(tab.id as "overview" | "specs" | "dimensions" | "safety" | "pricing")}
                   className={`border-b-2 py-2.5 text-xs font-semibold transition ${
                     activeTab === tab.id
                       ? "border-blue-600 text-blue-600"

@@ -1,4 +1,28 @@
 # Agent Architecture Specification
+
+## Runtime architecture on the stabilization branch
+
+```mermaid
+flowchart LR
+    UI[Next.js dealership workspace] -->|HTTP and WebSocket| API[FastAPI v1]
+    UI --> Browser[Browser speech and local UI state]
+    API --> Catalog[Six vehicle demo catalog]
+    API --> Staff[Database-backed staff credentials and dealership role]
+    Staff --> CRM[Process-local leads and booking requests]
+    Staff --> SQL
+    API --> Voice[Session memory and intent rules]
+    Voice -. optional .-> Gemini[Google GenAI]
+    API --> Finance[Versioned finance rules and EMI]
+    API --> Search[Query parser and reciprocal rank fusion]
+    Search --> BM[BM25 built from SQL reviews]
+    Search --> Dense[FastEmbed and Qdrant]
+    Pilot[Pilot JSON ingestion] --> SQL[(Postgres or SQLite)]
+    Pilot --> Dense
+    BM --> SQL
+```
+
+The search index and HTTP vehicle catalog have separate data sources. Voice recommendations now read the HTTP catalog. The browser finance calculator also maintains its own formulas. The following specification describes the intended supervisor, authorization and production integrations.
+
 ## Voice-First Multi-Agent AI Platform for Automotive Sales and Customer Experience
 
 ### 1. High-Level System Architecture

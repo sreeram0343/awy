@@ -55,19 +55,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
 
   const [activeAgentName, setActiveAgentName] = useState("Personal Assistant");
   const [recommendedVehicles, setRecommendedVehicles] = useState<Vehicle[]>([]);
-  const [sessionId, setSessionId] = useState("awy-home-session");
-
-  React.useEffect(() => {
-    setSessionId("awy-session-" + Date.now().toString(36));
-  }, []);
-
-  // Handle external prompt execution (from Search bar or Recent conversations)
-  React.useEffect(() => {
-    if (externalPrompt) {
-      handleSendMessage(externalPrompt);
-      if (onClearExternalPrompt) onClearExternalPrompt();
-    }
-  }, [externalPrompt]);
+  const reactId = React.useId();
+  const sessionId = "awy-session-" + reactId.replace(/[^a-zA-Z0-9_-]/g, "");
 
   const handleNewMessage = (msg: TranscriptItem) => {
     setMessages((prev) => [...prev, msg]);
@@ -77,7 +66,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     setMessages([]);
   };
 
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = React.useCallback(async (text: string) => {
     const userMsg: TranscriptItem = {
       id: `u-${Date.now()}`,
       sender: "user",
@@ -107,74 +96,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       };
       setMessages((prev) => [...prev, agentMsg]);
     } catch {
-      // Deterministic client fallback if backend is offline
-      let reply = "I have processed your instruction and coordinated the active agents.";
-      const t = text.toLowerCase();
-      if (t.includes("nexon") || t.includes("creta") || t.includes("ev") || t.includes("suv") || t.includes("car")) {
-        reply = "Here are our verified SUV recommendations with 5-star safety ratings and certified Kerala baseline pricing.";
-        setRecommendedVehicles([
-          {
-            id: "11111111-1111-1111-1111-111111111111",
-            make: "Tata",
-            model: "Nexon",
-            variant: "Fearless Plus S",
-            category: "SUV",
-            body_type: "SUV",
-            fuel_type: "Petrol",
-            transmission: "7-Speed DCA",
-            ex_showroom_price: 1349000.0,
-            ncap_rating: 5,
-            mileage_kpl: 17.44,
-            seating_capacity: 5,
-            ground_clearance_mm: 208,
-            boot_space_litres: 382,
-            airbags_count: 6,
-            warranty_years: 3,
-            key_features: ["360 Degree Camera", "Ventilated Front Seats", "Voice Sunroof"],
-            image_url: "/vehicles/tata_nexon.jpg",
-          },
-          {
-            id: "33333333-3333-3333-3333-333333333333",
-            make: "Tata",
-            model: "Nexon EV",
-            variant: "Empowered Plus Long Range",
-            category: "SUV",
-            body_type: "Electric SUV",
-            fuel_type: "Electric",
-            transmission: "Single-Speed Automatic",
-            ex_showroom_price: 1699000.0,
-            ev_range_km: 465.0,
-            ncap_rating: 5,
-            seating_capacity: 5,
-            ground_clearance_mm: 190,
-            boot_space_litres: 350,
-            airbags_count: 6,
-            warranty_years: 8,
-            key_features: ["V2V & V2L Charging", "12.3-inch Touchscreen", "Paddle Shifters"],
-            image_url: "/vehicles/tata_nexon_ev.jpg",
-          }
-        ]);
-      } else if (t.includes("college") || t.includes("project")) {
-        reply = "I've structured an end-to-end plan for your final year college project: Phase 1 Architecture & dataset curation; Phase 2 Multi-agent orchestration and voice streaming; Phase 3 Benchmark evaluation suite and slide defense.";
-      } else if (t.includes("research") || t.includes("paper")) {
-        reply = "I have synthesized recent breakthroughs in multimodal reasoning models: frontier architectures combine dense visual token encoders with cross-attention, demonstrating a 40% reduction in spatial hallucination benchmarks.";
-      } else if (t.includes("schedule") || t.includes("tomorrow")) {
-        reply = "Sure! I'll check your calendar and prepare a summary for tomorrow. You have 3 events: AI Project Standup at 10:00 AM, Research Review at 2:30 PM, and Code Submission at 6:00 PM.";
-      } else if (t.includes("github") || t.includes("issues")) {
-        reply = "Connected to GitHub repo 'sreeram0343/Evo-Adapt': 3 open issues tracked — #14 Add streaming barge-in latency tests, #12 Optimize vector index embeddings, and #9 Update DPDP consent docs.";
-      } else if (t.includes("presentation") || t.includes("ideas")) {
-        reply = "Here are 4 standout themes for your final year presentation: 1) Low-latency autonomous agent coordination, 2) Zero-hallucination guardrails, 3) Multilingual code-switching, and 4) Live voice barge-in demo.";
-      }
-
       const agentMsg: TranscriptItem = {
         id: `a-${Date.now()}`,
         sender: "agent",
-        text: reply,
+        text: "Unable to reach the AWY backend service right now. Please verify the API server is running.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
       setMessages((prev) => [...prev, agentMsg]);
     }
-  };
+  }, [language, sessionId]);
+
+  // Handle external prompt execution (from Search bar or Recent conversations)
+  React.useEffect(() => {
+    if (!externalPrompt) return;
+    const timer = window.setTimeout(() => {
+      handleSendMessage(externalPrompt);
+      if (onClearExternalPrompt) onClearExternalPrompt();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [externalPrompt, handleSendMessage, onClearExternalPrompt]);
 
   const handleSelectRecentConversation = (title: string) => {
     handleSendMessage(title);

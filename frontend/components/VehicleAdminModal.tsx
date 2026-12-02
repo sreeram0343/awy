@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { Vehicle } from "./VehicleCard";
 
 interface VehicleAdminModalProps {
@@ -11,66 +11,49 @@ interface VehicleAdminModalProps {
   onDeleteSuccess: (id: string) => void;
 }
 
-export const VehicleAdminModal: React.FC<VehicleAdminModalProps> = ({
-  isOpen,
+const DEFAULT_FORM_DATA: Partial<Vehicle> = {
+  make: "Tata",
+  model: "",
+  variant: "",
+  category: "SUV",
+  body_type: "SUV",
+  fuel_type: "Petrol",
+  transmission: "Manual",
+  ex_showroom_price: 1200000,
+  ncap_rating: 5,
+  mileage_kpl: 18.0,
+  ev_range_km: undefined,
+  ground_clearance_mm: 200,
+  boot_space_litres: 380,
+  airbags_count: 6,
+  warranty_years: 3,
+  key_features: ["Touchscreen Infotainment", "Dual Airbags", "Rear Camera"],
+  image_url: "/vehicles/tata_nexon.jpg",
+};
+
+export const VehicleAdminModal: React.FC<VehicleAdminModalProps> = (props) => {
+  if (!props.isOpen) return null;
+  const formKey = props.vehicleToEdit?.id ?? "new-vehicle";
+  return <VehicleAdminModalInner key={formKey} {...props} />;
+};
+
+const VehicleAdminModalInner: React.FC<VehicleAdminModalProps> = ({
   onClose,
   vehicleToEdit,
   onSaveSuccess,
   onDeleteSuccess,
 }) => {
-  const [formData, setFormData] = useState<Partial<Vehicle>>({
-    make: "Tata",
-    model: "",
-    variant: "",
-    category: "SUV",
-    body_type: "SUV",
-    fuel_type: "Petrol",
-    transmission: "Manual",
-    ex_showroom_price: 1200000,
-    ncap_rating: 5,
-    mileage_kpl: 18.0,
-    ev_range_km: undefined,
-    ground_clearance_mm: 200,
-    boot_space_litres: 380,
-    airbags_count: 6,
-    warranty_years: 3,
-    key_features: ["Touchscreen Infotainment", "Dual Airbags", "Rear Camera"],
-    image_url: "/vehicles/tata_nexon.jpg",
-  });
+  const [formData, setFormData] = useState<Partial<Vehicle>>(() =>
+    vehicleToEdit ? { ...vehicleToEdit } : { ...DEFAULT_FORM_DATA }
+  );
 
-  const [featuresInput, setFeaturesInput] = useState("");
+  const [featuresInput, setFeaturesInput] = useState(() =>
+    vehicleToEdit
+      ? (vehicleToEdit.key_features || []).join(", ")
+      : "Touchscreen Infotainment, Dual Airbags, Rear Camera"
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (vehicleToEdit) {
-      setFormData(vehicleToEdit);
-      setFeaturesInput((vehicleToEdit.key_features || []).join(", "));
-    } else {
-      setFormData({
-        make: "Tata",
-        model: "",
-        variant: "",
-        category: "SUV",
-        body_type: "SUV",
-        fuel_type: "Petrol",
-        transmission: "Manual",
-        ex_showroom_price: 1200000,
-        ncap_rating: 5,
-        mileage_kpl: 18.0,
-        ev_range_km: undefined,
-        ground_clearance_mm: 200,
-        boot_space_litres: 380,
-        airbags_count: 6,
-        warranty_years: 3,
-        key_features: ["Touchscreen Infotainment", "Dual Airbags", "Rear Camera"],
-        image_url: "/vehicles/tata_nexon.jpg",
-      });
-      setFeaturesInput("Touchscreen Infotainment, Dual Airbags, Rear Camera");
-    }
-  }, [vehicleToEdit, isOpen]);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,7 +95,7 @@ export const VehicleAdminModal: React.FC<VehicleAdminModalProps> = ({
       const json = await res.json();
       onSaveSuccess(json.data);
       onClose();
-    } catch (err: any) {
+    } catch {
       // Local fallback save
       const fallbackVehicle: Vehicle = {
         ...(payload as Vehicle),

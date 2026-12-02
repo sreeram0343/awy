@@ -1,7 +1,7 @@
 import asyncio
 from logging.config import fileConfig
 
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
@@ -46,7 +46,7 @@ def do_run_migrations(connection: Connection) -> None:
     with context.begin_transaction():
         # Enable pgvector extension if using PostgreSQL
         if connection.dialect.name == "postgresql":
-            connection.execute(sa.text("CREATE EXTENSION IF NOT EXISTS vector;"))
+            connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
         context.run_migrations()
 
 
@@ -68,7 +68,6 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
-    import sqlalchemy as sa
     asyncio.run(run_async_migrations())
 
 

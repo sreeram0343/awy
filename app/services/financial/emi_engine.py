@@ -49,13 +49,16 @@ class EMIEngine:
                 "total_interest_payable": 0.0,
                 "total_amount_payable": dp,
                 "schedule": [],
+                "total_loan_repayment": 0.0,
+                "total_cost_with_downpayment": dp,
+                "amortization_schedule": [] if include_schedule else None,
             }
 
         monthly_rate = (annual_interest_rate / 12.0) / 100.0
 
         if monthly_rate > 0:
-            factor = (1.0 + monthly_rate) ** tenure_months
-            monthly_emi = round(principal * monthly_rate * factor / (factor - 1.0), 2)
+            discount = -math.expm1(-tenure_months * math.log1p(monthly_rate))
+            monthly_emi = round(principal * (monthly_rate / discount), 2)
         else:
             monthly_emi = round(principal / tenure_months, 2)
 
@@ -76,9 +79,9 @@ class EMIEngine:
                 monthly_installment = round(principal_payment + interest_payment, 2)
                 closing_balance = 0.0
             else:
-                principal_payment = round(monthly_emi - interest_payment, 2)
+                principal_payment = min(balance, round(monthly_emi - interest_payment, 2))
                 closing_balance = round(balance - principal_payment, 2)
-                monthly_installment = monthly_emi
+                monthly_installment = round(principal_payment + interest_payment, 2)
 
             total_interest += interest_payment
 

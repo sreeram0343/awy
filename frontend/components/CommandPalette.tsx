@@ -2,12 +2,13 @@
 
 import React, { useState, useEffect } from "react";
 import { SearchIcon, VoiceIcon, TasksIcon, MemoryIcon, AgentsIcon } from "./AwyIcons";
+import type { NavTab } from "./Sidebar";
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectPrompt: (prompt: string) => void;
-  onNavigate: (tab: any) => void;
+  onNavigate: (tab: NavTab) => void;
 }
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
@@ -66,13 +67,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     {
       label: "Switch to Voice Mode",
       desc: "Activate hands-free speech synthesis",
-      tab: "voice",
+      tab: "voice" as NavTab,
       icon: VoiceIcon,
     },
     {
       label: "Inspect Persistent Memory",
       desc: "Qdrant vector context and facts",
-      tab: "memory",
+      tab: "memory" as NavTab,
       icon: MemoryIcon,
     },
   ];
@@ -156,7 +157,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         {query.trim() && (
           <div className="border-t border-slate-100 bg-slate-50/60 p-2.5 px-4 text-xs text-slate-600 flex items-center justify-between">
-            <span>Press Enter to ask AWY: <strong>"{query}"</strong></span>
+            <span>Press Enter to ask AWY: <strong>&ldquo;{query}&rdquo;</strong></span>
             <span className="rounded bg-blue-600 px-2 py-0.5 text-white font-semibold text-[10px]">
               Execute
             </span>

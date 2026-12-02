@@ -283,8 +283,13 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                     client_transcript = data.get("transcript", "")
                     lang = data.get("language", session.language)
                     
-                    if not client_transcript:
-                        client_transcript = "Tell me about available SUVs" if lang == "en" else "നല്ലൊരു SUV വേണം"
+                    if not isinstance(client_transcript, str) or not client_transcript.strip():
+                        await websocket.send_json({
+                            "type": "error",
+                            "code": "transcript_required",
+                            "message": "Send a recognized transcript or use text input.",
+                        })
+                        continue
 
                     session.state = "processing"
                     await websocket.send_json({

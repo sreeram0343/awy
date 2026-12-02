@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { SearchIcon } from "./AwyIcons";
 
 interface TopHeaderProps {
@@ -82,8 +83,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
       </div>
 
-      {/* Right Controls: Notifications & User Profile */}
+      {/* Right Controls: Staff Portal, Notifications & User Profile */}
       <div className="flex items-center space-x-3 sm:space-x-4">
+        <Link
+          href="/staff"
+          className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:text-blue-600 transition"
+        >
+          Staff CRM
+        </Link>
         {/* Notification Bell */}
         <div className="relative">
           <button

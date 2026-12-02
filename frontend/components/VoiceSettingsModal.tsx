@@ -32,22 +32,24 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   const [testStatus, setTestStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      fetchElevenLabsStatus();
-    }
-  }, [isOpen]);
-
-  const fetchElevenLabsStatus = async () => {
-    try {
-      const res = await fetch("http://localhost:8000/api/v1/voice/elevenlabs/config");
-      if (res.ok) {
-        const json = await res.json();
-        setElevenLabsConfig(json.data);
+    if (!isOpen) return;
+    let active = true;
+    const fetchElevenLabsStatus = async () => {
+      try {
+        const res = await fetch("http://localhost:8000/api/v1/voice/elevenlabs/config");
+        if (res.ok && active) {
+          const json = await res.json();
+          setElevenLabsConfig(json.data);
+        }
+      } catch {
+        // Fallback
       }
-    } catch {
-      // Fallback
-    }
-  };
+    };
+    fetchElevenLabsStatus();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   const handleTestVoice = async () => {
     setIsTestingVoice(true);
@@ -84,7 +86,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
         setIsTestingVoice(false);
         setTestStatus("No audio returned");
       }
-    } catch (e) {
+    } catch {
       setIsTestingVoice(false);
       setTestStatus("Connection failed");
     }

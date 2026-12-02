@@ -176,7 +176,7 @@ class VehicleKnowledgeEngine:
         # 3. Handle referential multi-turn follow-ups ("its price", "what is its boot space", "safety rating")
         referential_words = ["its", "it", "this car", "this vehicle", "that car", "the car", "ഇതിന്റെ", "ഇതിന്"]
         has_referential = any(re.search(rf"\b{re.escape(w)}\b", text_lower) for w in referential_words)
-        
+
         if not matched_vehicles and has_referential and session_memory:
             last_vehicle_id = session_memory.get("last_referenced_vehicle_id")
             if last_vehicle_id:

@@ -290,7 +290,7 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
             <span className="text-xs text-slate-400 font-medium whitespace-nowrap">Sort by:</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as "featured" | "price_asc" | "price_desc" | "mileage" | "safety")}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 shadow-2xs"
             >
               <option value="featured">Featured Inventory</option>

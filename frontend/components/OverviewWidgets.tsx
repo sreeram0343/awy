@@ -40,7 +40,7 @@ export const OverviewWidgets: React.FC<OverviewWidgetsProps> = ({
       {/* 1. Today's Overview Card */}
       <div className="flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-          <h3 className="text-sm font-semibold text-slate-900">Today's Overview</h3>
+          <h3 className="text-sm font-semibold text-slate-900">Today&apos;s Overview</h3>
           <button
             onClick={onOpenTasks}
             className="text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
@@ -131,11 +131,11 @@ export const OverviewWidgets: React.FC<OverviewWidgetsProps> = ({
               </li>
               <li className="flex items-center space-x-1.5">
                 <span className="h-1.5 w-1.5 rounded-2xs bg-blue-500" />
-                <span>You're working on a final year project</span>
+                <span>You&apos;re working on a final year project</span>
               </li>
               <li className="flex items-center space-x-1.5">
                 <span className="h-1.5 w-1.5 rounded-2xs bg-blue-500" />
-                <span>You're interested in AI and automation</span>
+                <span>You&apos;re interested in AI and automation</span>
               </li>
             </ul>
           </div>

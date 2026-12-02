@@ -79,6 +79,36 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
   const isComponentMounted = useRef(true);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const webSocketRef = useRef<WebSocket | null>(null);
+  const msgSeqRef = useRef(0);
+
+  const nextMsgId = (prefix: string) => {
+    msgSeqRef.current += 1;
+    return `${prefix}-${msgSeqRef.current}`;
+  };
+
+  const stopAllAudio = React.useCallback(() => {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.abort();
+      } catch {
+        // ignore
+      }
+    }
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+    }
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+    }
+  }, []);
 
   // Check ElevenLabs configuration status from backend on mount
   useEffect(() => {
@@ -113,31 +143,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
         webSocketRef.current.close();
       }
     };
-  }, []);
-
-  const stopAllAudio = () => {
-    if (activeAudioRef.current) {
-      activeAudioRef.current.pause();
-      activeAudioRef.current.currentTime = 0;
-      activeAudioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-        // ignore
-      }
-    }
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-    }
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-    }
-  };
+  }, [stopAllAudio]);
 
   // Start mic analysis loop
   const startMicAnalysis = async () => {
@@ -324,7 +330,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
             setVoiceState(data.state);
           } else if (data.type === "agent_transcript") {
             onNewMessage({
-              id: `a-${Date.now()}`,
+              id: nextMsgId("a"),
               sender: "agent",
               text: data.text,
               timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -353,7 +359,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
 
     // Add user message to transcript
     const userMsg: TranscriptItem = {
-      id: `u-${Date.now()}`,
+      id: nextMsgId("u"),
       sender: "user",
       text: text,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -396,7 +402,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
 
       // Add agent message to transcript
       const agentMsg: TranscriptItem = {
-        id: `a-${Date.now()}`,
+        id: nextMsgId("a"),
         sender: "agent",
         text: responseText,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -411,39 +417,19 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
         speakAssistantFallback(responseText);
       }
     } catch {
-      // Local fallback reasoning if backend is not reachable
-      const fallbackText = getLocalFallback(text, language);
+      const errorText =
+        language === "ml"
+          ? "വോയ്‌സ് ബാക്കെൻഡ് സെർവറുമായി ബന്ധപ്പെടാൻ കഴിയുന്നില്ല. ദയവായി API സർവർ പ്രവർത്തിക്കുന്നുണ്ടോ എന്ന് പരിശോധിക്കുക."
+          : "Unable to reach the AWY voice backend right now. Please verify the API server is running.";
       const agentMsg: TranscriptItem = {
-        id: `a-${Date.now()}`,
+        id: nextMsgId("a"),
         sender: "agent",
-        text: fallbackText,
+        text: errorText,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        toolTrace: {
-          tool_name: "local_agent_reasoning",
-          status: "success",
-          output_summary: "Processed through local high-fidelity intelligence",
-          latency_ms: 18.4,
-        },
       };
       onNewMessage(agentMsg);
-      speakAssistantFallback(fallbackText);
+      setVoiceState("idle");
     }
-  };
-
-  const getLocalFallback = (text: string, lang: "en" | "ml") => {
-    const t = text.toLowerCase();
-    if (t.includes("schedule") || t.includes("tomorrow") || t.includes("calendar")) {
-      return lang === "ml"
-        ? "തീർച്ചയായും! നാളത്തെ നിങ്ങളുടെ ഷെഡ്യൂൾ പരിശോധിച്ച് ഞാൻ സംഗ്രഹം തയ്യാറാക്കാം. രാവിലെ 10:00 ന് AI പ്രോജക്റ്റ് സ്റ്റാൻഡ്അപ്പും, ഉച്ചയ്ക്ക് 2:30 ന് ഡോ. മേനോനുമായുള്ള റിവ്യൂ സെഷനും ഷെഡ്യൂൾ ചെയ്തിട്ടുണ്ട്."
-        : "Sure! I'll check your calendar and prepare a summary for tomorrow. You have 3 events: AI Project Standup at 10:00 AM, Research Review at 2:30 PM, and Code Submission at 6:00 PM.";
-    }
-    if (t.includes("project") || t.includes("college") || t.includes("plan")) {
-      return "I've structured an end-to-end plan for your final year college project: Phase 1 Architecture & dataset curation; Phase 2 Multi-agent orchestration and voice streaming; Phase 3 Benchmark evaluation suite and slide defense.";
-    }
-    if (t.includes("github") || t.includes("issue")) {
-      return "Connected to GitHub repo 'sreeram0343/Evo-Adapt': 3 open issues tracked — #14 Add streaming barge-in latency tests, #12 Optimize vector index embeddings, and #9 Update DPDP consent docs.";
-    }
-    return "I've synthesized your request with persistent memory and verified tool coordination. How would you like me to proceed?";
   };
 
   // Interruption / Barge-in
@@ -494,10 +480,14 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
 
   // Start listening automatically on mount
   useEffect(() => {
-    startListeningSession();
+    const timer = window.setTimeout(() => {
+      startListeningSession();
+    }, 0);
     return () => {
+      window.clearTimeout(timer);
       stopAllAudio();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 36 vertical waveform bars

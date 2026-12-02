@@ -396,54 +396,6 @@ class VoiceService:
         Deterministic, validated autonomous AI agent reasoning in English and Malayalam
         for non-vehicle domain tasks.
         """
-        # 0. Schedule / Calendar intent (matching reference screenshot query)
-        if any(w in text for w in ["schedule", "tomorrow", "calendar", "meetings", "ഷെഡ്യൂൾ", "കലണ്ടർ"]):
-            if is_malayalam:
-                resp = "തീർച്ചയായും! നാളത്തെ നിങ്ങളുടെ ഷെഡ്യൂൾ പരിശോധിച്ച് ഞാൻ സംഗ്രഹം തയ്യാറാക്കാം. രാവിലെ 10:00 ന് AI പ്രോജക്റ്റ് സ്റ്റാൻഡ്അപ്പും, ഉച്ചയ്ക്ക് 2:30 ന് ഡോ. മേനോനുമായുള്ള റിവ്യൂ സെഷനും ഷെഡ്യൂൾ ചെയ്തിട്ടുണ്ട്."
-            else:
-                resp = "Sure! I'll check your calendar and prepare a summary for tomorrow. You have 3 events: AI Project Standup at 10:00 AM, Research Review at 2:30 PM, and Code Submission at 6:00 PM."
-            
-            tool_trace = {
-                "tool_name": "google_calendar_sync",
-                "status": "success",
-                "input_parameters": {"date": "tomorrow", "calendar_id": "primary"},
-                "output_summary": "Retrieved 3 scheduled events from connected Google Calendar",
-                "latency_ms": round((time.time() - start_time) * 1000 + 18.2, 1)
-            }
-            return resp, [], tool_trace
-
-        # 0.1 GitHub Issues / Dev Assistant intent
-        if any(w in text for w in ["github", "issue", "pull request", "repo", "കോഡ്"]):
-            if is_malayalam:
-                resp = "നിങ്ങളുടെ GitHub റിപ്പോസിറ്ററിയിൽ ('sreeram0343/Evo-Adapt') 3 സജീവ ഇഷ്യൂകൾ കണ്ടെത്തി: #14 വോയ്‌സ് ബാർജ്-ഇൻ ടെസ്റ്റിംഗ്, #12 വെക്റ്റർ മെമ്മറി ഒപ്റ്റിമൈസേഷൻ, #9 DPDP കൺസെന്റ് ഡോക്യുമെന്റേഷൻ."
-            else:
-                resp = "Connected to GitHub repo 'sreeram0343/Evo-Adapt': 3 open issues tracked — #14 Add streaming barge-in latency tests, #12 Optimize vector index embeddings, and #9 Update DPDP consent docs."
-            
-            tool_trace = {
-                "tool_name": "github_workspace_sync",
-                "status": "success",
-                "input_parameters": {"repo": "sreeram0343/Evo-Adapt", "filter": "open_issues"},
-                "output_summary": "Synchronized 3 active issues and 1 draft pull request",
-                "latency_ms": round((time.time() - start_time) * 1000 + 21.0, 1)
-            }
-            return resp, [], tool_trace
-
-        # 0.2 College Project / Presentation Ideas intent
-        if any(w in text for w in ["college project", "final year", "presentation", "പ്രോജക്റ്റ്"]):
-            if is_malayalam:
-                resp = "നിങ്ങളുടെ ഫൈനൽ ഇയർ പ്രോജക്റ്റിനായി ഒരു വിശദമായ റോഡ്മാപ്പ് തയ്യാറാക്കിയിട്ടുണ്ട്: 1) റിയൽ-ടൈം വോയ്‌സ് അസിസ്റ്റന്റ് ആർക്കിടെക്ചർ, 2) ഹൈറാർക്കിക്കൽ മൾട്ടി-ഏജന്റ് ഓർക്കസ്ട്രേഷൻ, 3) ലൈവ് ഡെമോ & ഇവാല്യൂവേഷൻ ബെഞ്ച്മാർക്കുകൾ."
-            else:
-                resp = "I've structured an end-to-end plan for your final year college project: Phase 1 Architecture & dataset curation; Phase 2 Multi-agent orchestration and voice streaming; Phase 3 Benchmark evaluation suite and slide defense."
-            
-            tool_trace = {
-                "tool_name": "project_ideation_engine",
-                "status": "success",
-                "input_parameters": {"domain": "AI & Autonomous Agents", "target": "Final Year Presentation"},
-                "output_summary": "Generated structured 3-phase project roadmap with milestone deliverables",
-                "latency_ms": round((time.time() - start_time) * 1000 + 17.5, 1)
-            }
-            return resp, [], tool_trace
-
         # 1. Web Research / Multimodal Breakthroughs intent
         if any(w in text for w in ["research", "multimodal", "breakthrough", "paper", "റിസർച്ച്"]):
             if is_malayalam:

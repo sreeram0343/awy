@@ -32,12 +32,8 @@ export const ChatView: React.FC<ChatViewProps> = ({ language }) => {
   ]);
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(false);
-  const [chatSessionId, setChatSessionId] = useState("awy-chat-session");
+  const chatSessionIdRef = useRef<string>("");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setChatSessionId("chat-session-" + Date.now().toString(36));
-  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -59,11 +55,14 @@ export const ChatView: React.FC<ChatViewProps> = ({ language }) => {
     setLoading(true);
 
     try {
+      if (!chatSessionIdRef.current) {
+        chatSessionIdRef.current = "chat-session-" + Date.now().toString(36);
+      }
       const res = await fetch("http://localhost:8000/api/v1/voice/text", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          session_id: chatSessionId,
+          session_id: chatSessionIdRef.current,
           text: query,
           language,
         }),

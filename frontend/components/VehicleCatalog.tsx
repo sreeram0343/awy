@@ -29,7 +29,7 @@ export const VehicleCatalog: React.FC<VehicleCatalogProps> = ({
     const fetchVehicles = async () => {
       setLoading(true);
       try {
-        let url = "http://localhost:8000/api/v1/vehicles";
+        const url = "http://localhost:8000/api/v1/vehicles";
         const params = new URLSearchParams();
         if (searchQuery.trim()) params.append("query", searchQuery.trim());
         if (selectedFuel !== "All") params.append("fuel_type", selectedFuel);
