@@ -41,7 +41,6 @@ interface EvaluationMetrics {
 
 export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }) => {
   const [metrics, setMetrics] = useState<EvaluationMetrics | null>(null);
-  const [loading, setLoading] = useState(true);
   const [runningBenchmark, setRunningBenchmark] = useState(false);
   const [benchmarkResults, setBenchmarkResults] = useState<{
     total_tests: number;
@@ -53,28 +52,17 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
 
   // Agent parameter controls
   const [temperature, setTemperature] = useState<number>(0.3);
-  const [strictGuardrails, setStrictGuardrails] = useState<boolean>(true);
   const [autoOptimized, setAutoOptimized] = useState<boolean>(true);
 
-  const fetchMetrics = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("http://localhost:8000/api/v1/voice/evaluation");
-      if (res.ok) {
-        const json = await res.json();
-        setMetrics(json.data);
-      }
-    } catch {
-      // Fallback metrics
-      setMetrics(DEFAULT_METRICS);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    fetchMetrics();
-  }, []);
+    const controller = new AbortController();
+    fetch("http://localhost:8000/api/v1/voice/evaluation", { signal: controller.signal })
+      .then(response => response.ok ? response.json() : Promise.reject())
+      .then(result => setMetrics(result.data))
+      .catch(() => { if (!controller.signal.aborted) setMetrics(null); });
+    return () => controller.abort();
+  }, [refresh]);
 
   const runBenchmark = async () => {
     setRunningBenchmark(true);
@@ -140,7 +128,7 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Benchmark Score</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">
-            {metrics?.benchmark_score || 97.4}%
+            {metrics?.benchmark_score ?? "—"}%
           </p>
           <span className="text-[10px] text-emerald-600 font-medium">Top Tier Automotive Agent</span>
         </div>
@@ -154,7 +142,7 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Average Turn Latency</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">
-            {metrics?.average_latency_ms || 38.2} ms
+            {metrics?.average_latency_ms ?? "—"} ms
           </p>
           <span className="text-[10px] text-emerald-600 font-medium">Sub-50ms Target Met</span>
         </div>
@@ -162,7 +150,7 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Customer CSAT</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">
-            {metrics?.csat_score || 4.85} / 5.0
+            {metrics?.csat_score ?? "—"} / 5.0
           </p>
           <span className="text-[10px] text-zinc-500">Based on user thumbs feedback</span>
         </div>
@@ -238,7 +226,7 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
                 </p>
               </div>
               <button
-                onClick={fetchMetrics}
+                onClick={() => setRefresh(value => value + 1)}
                 className="text-xs text-zinc-500 hover:text-zinc-800"
               >
                 Refresh
@@ -343,45 +331,6 @@ export const AgentIntelligence: React.FC<AgentIntelligenceProps> = ({ language }
       </div>
     </div>
   );
-};
-
-const DEFAULT_METRICS: EvaluationMetrics = {
-  system_status: "operational",
-  model_engine: "Gemini 2.0 Flash + Deterministic Guardrails",
-  benchmark_score: 97.4,
-  intent_accuracy_percent: 96.8,
-  spec_verification_rate: 100.0,
-  average_latency_ms: 38.2,
-  csat_score: 4.85,
-  total_evaluations: 144,
-  malayalam_fluency_percent: 94.6,
-  guardrails_active: [
-    "Strict SQL Price Verification",
-    "Zero Hallucination Interest Rates",
-    "DPDP Consent Enforcement",
-    "Deterministic Reducing-Balance EMI",
-    "Barge-In Latency Threshold < 100ms"
-  ],
-  recent_feedback: [
-    {
-      id: "fb-1",
-      timestamp: "2026-10-21T07:20:00Z",
-      query: "Show me Tata Nexon EV range",
-      response_text: "The Tata Nexon EV delivers an ARAI-certified range of up to 465 km per single charge.",
-      rating: "positive",
-      category: "accuracy",
-      notes: "Fast response, verified range was exact."
-    },
-    {
-      id: "fb-2",
-      timestamp: "2026-10-21T08:15:00Z",
-      query: "10 ലക്ഷം രൂപ ലോണിന് പ്രതിമാസ EMI എത്ര വരും?",
-      response_text: "ഞങ്ങളുടെ ഫിനാൻസ് കാൽക്കുലേറ്റർ പ്രകാരം 10 ലക്ഷം രൂപ ലോണിന് 9.5% പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം ₹21,002 രൂപ EMI വരും.",
-      rating: "positive",
-      category: "malayalam_fluency",
-      notes: "Natural Malayalam phrasing and exact calculation."
-    }
-  ]
 };
 
 const DEFAULT_BENCHMARK_RESULTS = {

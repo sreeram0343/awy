@@ -18,7 +18,7 @@ interface IntegrationService {
 }
 
 export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ language }) => {
-  const [services, setServices] = useState<IntegrationService[]>([
+  const [services] = useState<IntegrationService[]>([
     {
       id: "genai",
       name: "Google Gemini 2.0 Flash",

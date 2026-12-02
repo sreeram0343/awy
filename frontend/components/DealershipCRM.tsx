@@ -36,9 +36,42 @@ interface Appointment {
   sales_executive: string;
 }
 
-export const DealershipCRM: React.FC<DealershipCRMProps> = ({
+type Access = { dealership_id: string; role: "viewer" | "manager" };
+const base = process.env.NEXT_PUBLIC_API_BASE_URL || (process.env.NODE_ENV === "development" ? "http://localhost:8000/api/v1" : "/api/v1");
+
+async function crmRequest(path: string, token: string, init?: RequestInit) {
+  const response = await fetch(base + "/leads" + path, {
+    ...init, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000),
+    headers: { Authorization: "Bearer " + token, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
+  });
+  if (!response.ok) throw new Error("Staff request failed (" + response.status + ")");
+  return response.json();
+}
+
+export function DealershipCRM(props: DealershipCRMProps) {
+  const [session, setSession] = useState<{ token: string; access: Access } | null>(null);
+  const [error, setError] = useState("");
+  if (session) return <><button className="m-4 underline" onClick={() => setSession(null)}>Sign out</button>
+    <StaffWorkspace {...props} {...session} /></>;
+  return <form className="mx-auto max-w-sm space-y-4 p-8" onSubmit={async event => {
+    event.preventDefault();
+    const token = String(new FormData(event.currentTarget).get("token") || "").trim();
+    try {
+      const result = await crmRequest("/access", token);
+      setError("");
+      setSession({ token, access: result.data });
+    } catch { setError("Unable to sign in. Check your staff credential and connection."); }
+  }}>
+    <h1 className="text-xl font-semibold">Dealership staff sign-in</h1>
+    <label className="block">Staff credential<input className="block w-full rounded border p-2" type="password" name="token" required /></label>
+    <button className="rounded bg-zinc-900 px-4 py-2 text-white">Sign in</button>
+    {error && <p role="alert">{error}</p>}
+  </form>;
+}
+
+const StaffWorkspace: React.FC<DealershipCRMProps & { token: string; access: Access }> = ({
   language,
-  prefilledVehicle,
+  prefilledVehicle, token, access,
 }) => {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
@@ -47,116 +80,67 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
   const [loading, setLoading] = useState(true);
 
   // Appointment Booking Modal
-  const [showApptModal, setShowApptModal] = useState(false);
+  const [showApptModal, setShowApptModal] = useState(Boolean(prefilledVehicle) && access.role === "manager");
   const [custName, setCustName] = useState("");
   const [custPhone, setCustPhone] = useState("");
-  const [custEmail, setCustEmail] = useState("");
+  const [error, setError] = useState("");
   const [vehicleModel, setVehicleModel] = useState(
     prefilledVehicle ? `${prefilledVehicle.make} ${prefilledVehicle.model}` : "Tata Nexon Fearless Plus"
   );
-  const [preferredDate, setPreferredDate] = useState("2026-10-24");
-  const [preferredTime, setPreferredTime] = useState("11:00 AM");
+  const [preferredDate, setPreferredDate] = useState("");
+  const [preferredTime, setPreferredTime] = useState("10:00 AM");
   const [apptSuccessMsg, setApptSuccessMsg] = useState("");
 
   // AI Handoff Summary Modal
   const [activeLeadForHandoff, setActiveLeadForHandoff] = useState<Lead | null>(null);
 
   useEffect(() => {
-    if (prefilledVehicle) {
-      setVehicleModel(`${prefilledVehicle.make} ${prefilledVehicle.model}`);
-      setShowApptModal(true);
-    }
-  }, [prefilledVehicle]);
+    let active = true;
+    Promise.all([crmRequest("", token), crmRequest("/appointments", token)])
+      .then(([leadList, calendar]) => {
+        if (active) { setLeads(leadList.data); setAppointments(calendar.data); }
+      })
+      .catch(() => { if (active) setError("Unable to load dealership records. Sign in again or retry."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [token]);
 
-  // Load leads and appointments from backend
-  const loadData = async () => {
-    setLoading(true);
+  const handleStatusChange = async (leadId: string, status: string) => {
     try {
-      const [leadsRes, apptRes] = await Promise.all([
-        fetch("http://localhost:8000/api/v1/leads"),
-        fetch("http://localhost:8000/api/v1/leads/appointments"),
-      ]);
-      if (leadsRes.ok) {
-        const json = await leadsRes.json();
-        if (json.data) setLeads(json.data);
-      }
-      if (apptRes.ok) {
-        const json = await apptRes.json();
-        if (json.data) setAppointments(json.data);
-      }
-    } catch {
-      // Fallback local initializers
-      setLeads(DEFAULT_LEADS);
-      setAppointments(DEFAULT_APPOINTMENTS);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  const handleStatusChange = async (leadId: string, newStatus: string) => {
-    try {
-      await fetch(`http://localhost:8000/api/v1/leads/${leadId}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
-      });
-    } catch {
-      // ignore
-    }
-    setLeads((prev) =>
-      prev.map((l) => (l.id === leadId ? { ...l, status: newStatus } : l))
-    );
+      const result = await crmRequest("/" + leadId + "/status", token, { method: "PATCH", body: JSON.stringify({ status }) });
+      setLeads(prev => prev.map(lead => lead.id === leadId ? result.data : lead));
+      setError("");
+    } catch { setError("The lead update could not be verified. Reload to check its status."); }
   };
 
   const handleBookAppointment = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch("http://localhost:8000/api/v1/leads/appointments", {
+      const json = await crmRequest("/appointments", token, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customer_name: custName,
           customer_phone: custPhone,
-          customer_email: custEmail,
           vehicle_model: vehicleModel,
-          dealership_location: "Apex Motors Kochi Central",
+          dealership_location: access.dealership_id,
           preferred_date: preferredDate,
           preferred_time_slot: preferredTime,
         }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setAppointments((prev) => [json.data, ...prev]);
-        setApptSuccessMsg(
-          language === "ml"
-            ? "ടെസ്റ്റ് ഡ്രൈവ് സ്ലോട്ട് വിജയകരമായി ഉറപ്പിച്ചു."
-            : "Test drive appointment confirmed and assigned to executive."
-        );
-        setTimeout(() => {
-          setShowApptModal(false);
-          setApptSuccessMsg("");
-          setCustName("");
-          setCustPhone("");
-        }, 1500);
-      }
+      setAppointments((prev) => [json.data, ...prev]);
+      setApptSuccessMsg(
+        language === "ml"
+          ? "ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥന രേഖപ്പെടുത്തി."
+          : "Test drive request recorded. Staff confirmation is pending."
+      );
+      setTimeout(() => {
+        setShowApptModal(false);
+        setApptSuccessMsg("");
+        setCustName("");
+        setCustPhone("");
+      }, 1500);
     } catch {
-      // Local addition
-      const newAppt: Appointment = {
-        id: `apt-${Math.random().toString(36).substring(2, 7)}`,
-        customer_name: custName,
-        phone: custPhone,
-        vehicle: vehicleModel,
-        dealership: "Apex Motors Kochi Central",
-        date: preferredDate,
-        time_slot: preferredTime,
-        status: "confirmed",
-        sales_executive: "Jithin George",
-      };
-      setAppointments((prev) => [newAppt, ...prev]);
+      setError("Unable to verify the appointment request. Reload the calendar before retrying.");
       setShowApptModal(false);
     }
   };
@@ -176,6 +160,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+      {error && <p role="alert" className="mb-3 text-red-700">{error}</p>}
       {/* Header */}
       <div className="border-b border-zinc-200 pb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -190,7 +175,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
         </div>
 
         <button
-          onClick={() => setShowApptModal(true)}
+          disabled={access.role !== "manager"} onClick={() => setShowApptModal(true)}
           className="rounded-md border border-zinc-900 bg-zinc-900 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800 transition active:scale-98"
         >
           {language === "ml" ? "+ പുതിയ ടെസ്റ്റ് ഡ്രൈവ്" : "+ Schedule Test Drive"}
@@ -202,24 +187,24 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Total Leads</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">{leads.length}</p>
-          <span className="text-[10px] text-emerald-600 font-medium">100% DPDP Consented</span>
+          <span className="text-[10px] text-emerald-600 font-medium">{leads.filter(lead => lead.consent_given).length} with recorded consent</span>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Scheduled Drives</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">{appointments.length}</p>
-          <span className="text-[10px] text-zinc-500">Apex Motors Kochi</span>
+          <span className="text-[10px] text-zinc-500">{access.dealership_id}</span>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Pipeline Value</span>
           <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">
-            ₹{((leads.reduce((acc, l) => acc + (l.computed_on_road_price || 1500000), 0)) / 10000000).toFixed(2)} Cr
+            ₹{((leads.reduce((acc, l) => acc + (l.computed_on_road_price || 0), 0)) / 10000000).toFixed(2)} Cr
           </p>
           <span className="text-[10px] text-zinc-500">Indicative On-road Volume</span>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-white p-4">
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Average Turnaround</span>
-          <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">14 min</p>
-          <span className="text-[10px] text-emerald-600 font-medium">Agent AI Automated</span>
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Awaiting confirmation</span>
+          <p className="mt-1 text-2xl font-bold font-mono text-zinc-950">{appointments.filter(apt => apt.status === "requested").length}</p>
+          <span className="text-[10px] text-emerald-600 font-medium">Appointment requests</span>
         </div>
       </div>
 
@@ -296,7 +281,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
                         <td className="py-3 px-3">
                           <select
                             value={lead.status}
-                            onChange={(e) => handleStatusChange(lead.id, e.target.value)}
+                            disabled={access.role !== "manager"} onChange={(e) => handleStatusChange(lead.id, e.target.value)}
                             className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700"
                           >
                             <option value="new">New</option>
@@ -360,7 +345,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
 
                   <div className="flex justify-between text-[11px] text-zinc-500">
                     <span>{apt.date} • {apt.time_slot}</span>
-                    <span className="text-zinc-700">Rep: {apt.sales_executive}</span>
+                    <span className="text-zinc-700">Rep: {apt.sales_executive || "Unassigned"}</span>
                   </div>
                 </div>
               ))}
@@ -398,18 +383,18 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
               <div>
                 <span className="font-semibold text-zinc-800 block">Financial Readiness:</span>
                 <p className="text-zinc-600">
-                  On-road estimate: ₹{(activeLeadForHandoff.computed_on_road_price / 100000).toFixed(2)} Lakh. Verified customer contact via voice assistant.
+                  On-road estimate: ₹{(activeLeadForHandoff.computed_on_road_price / 100000).toFixed(2)} Lakh.
                 </p>
               </div>
               <div>
-                <span className="font-semibold text-zinc-800 block">Consultant Recommendation:</span>
+                <span className="font-semibold text-zinc-800 block">Recorded notes:</span>
                 <p className="text-zinc-600">
-                  Customer reviewed safety and automated features. Propose Kerala state on-road package and weekend test-drive slot.
+                  {activeLeadForHandoff.notes || "No consultant notes recorded."}
                 </p>
               </div>
               <div>
                 <span className="font-semibold text-zinc-800 block">Compliance Status:</span>
-                <span className="text-emerald-700 font-medium">✓ DPDP Act Consent recorded on {activeLeadForHandoff.created_at.split("T")[0]}</span>
+                <span className="text-emerald-700 font-medium">{activeLeadForHandoff.consent_given ? "Consent recorded" : "Consent missing"}</span>
               </div>
             </div>
 
@@ -434,7 +419,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
                 <h3 className="text-sm font-bold text-zinc-950">
                   {language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് ഷെഡ്യൂൾ ചെയ്യുക" : "Schedule Test Drive Slot"}
                 </h3>
-                <p className="text-[11px] text-zinc-500">Apex Motors Kochi Central</p>
+                <p className="text-[11px] text-zinc-500">{access.dealership_id}</p>
               </div>
               <button
                 onClick={() => setShowApptModal(false)}
@@ -524,7 +509,7 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
                     type="submit"
                     className="flex-1 rounded-md border border-zinc-900 bg-zinc-900 py-2 text-xs font-medium text-white hover:bg-zinc-800"
                   >
-                    Confirm Booking
+                    Request appointment
                   </button>
                 </div>
               </form>
@@ -535,73 +520,3 @@ export const DealershipCRM: React.FC<DealershipCRMProps> = ({
     </div>
   );
 };
-
-const DEFAULT_LEADS: Lead[] = [
-  {
-    id: "a1b2c3d4-1111-4444-9999-000000000001",
-    variant_id: "11111111-1111-1111-1111-111111111111",
-    vehicle_name: "Tata Nexon Fearless Plus S",
-    user_name: "Rahul Nambiar",
-    user_email: "rahul.nambiar@example.com",
-    user_phone: "+91 98471 23456",
-    state_code: "KL",
-    dealership_id: "apex-kerala-01",
-    computed_on_road_price: 1587850.0,
-    status: "test_drive_booked",
-    consent_given: true,
-    created_at: "2026-10-20T10:15:00Z"
-  },
-  {
-    id: "a1b2c3d4-2222-4444-9999-000000000002",
-    variant_id: "33333333-3333-3333-3333-333333333333",
-    vehicle_name: "Tata Nexon EV Empowered Plus",
-    user_name: "Ananya Menon",
-    user_email: "ananya.menon@example.com",
-    user_phone: "+91 94470 98765",
-    state_code: "KL",
-    dealership_id: "apex-kerala-01",
-    computed_on_road_price: 1785400.0,
-    status: "contacted",
-    consent_given: true,
-    created_at: "2026-10-20T14:30:00Z"
-  },
-  {
-    id: "a1b2c3d4-3333-4444-9999-000000000003",
-    variant_id: "22222222-2222-2222-2222-222222222222",
-    vehicle_name: "Hyundai Creta SX (O) 1.5 Turbo",
-    user_name: "Suresh Kumar",
-    user_email: "suresh.k@example.com",
-    user_phone: "+91 97455 11223",
-    state_code: "KL",
-    dealership_id: "apex-kerala-01",
-    computed_on_road_price: 2335350.0,
-    status: "new",
-    consent_given: true,
-    created_at: "2026-10-21T08:45:00Z"
-  }
-];
-
-const DEFAULT_APPOINTMENTS: Appointment[] = [
-  {
-    id: "apt-001",
-    customer_name: "Rahul Nambiar",
-    phone: "+91 98471 23456",
-    vehicle: "Tata Nexon Fearless Plus S",
-    dealership: "Apex Motors Kochi Central",
-    date: "2026-10-22",
-    time_slot: "10:30 AM",
-    status: "confirmed",
-    sales_executive: "Jithin George",
-  },
-  {
-    id: "apt-002",
-    customer_name: "Ananya Menon",
-    phone: "+91 94470 98765",
-    vehicle: "Tata Nexon EV Long Range",
-    dealership: "Apex Motors Kochi Central",
-    date: "2026-10-23",
-    time_slot: "03:00 PM",
-    status: "scheduled",
-    sales_executive: "Priya Nair",
-  }
-];

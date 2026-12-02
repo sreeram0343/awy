@@ -122,7 +122,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
   useEffect(() => {
     return () => {
-      stopAudioRecording();
+      micStreamRef.current?.getTracks().forEach(track => track.stop());
       if (socketRef.current) socketRef.current.close();
       if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       if (speechIntervalRef.current) clearInterval(speechIntervalRef.current);
@@ -151,9 +151,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
       setSessionId(id);
       return id;
     } catch {
-      const fallbackId = "session-" + Math.random().toString(36).substring(2, 9);
-      setSessionId(fallbackId);
-      return fallbackId;
+      throw new Error("Unable to initialize voice session");
     }
   };
 
@@ -421,7 +419,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
     toolTrace?: ToolTrace
   ) => {
     const newMsg: Message = {
-      id: Math.random().toString(36).substring(2, 9),
+      id: crypto.randomUUID(),
       sender,
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),

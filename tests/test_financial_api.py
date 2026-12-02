@@ -4,6 +4,19 @@ from httpx import AsyncClient, ASGITransport
 from app.main import app
 
 
+@pytest.mark.parametrize("schedule", [True, False])
+@pytest.mark.asyncio
+async def test_full_down_payment_returns_valid_summary(client, schedule):
+    response = await client.post("/api/v1/calculate/emi", json={
+        "total_price": 150000, "down_payment_percent": 100, "include_schedule": schedule,
+    })
+    assert response.status_code == 200
+    summary = response.json()["data"]
+    assert summary["total_loan_repayment"] == summary["monthly_emi"] == 0
+    assert summary["total_cost_with_downpayment"] == 150000
+    assert summary["amortization_schedule"] == ([] if schedule else None)
+
+
 @pytest.mark.asyncio
 async def test_api_on_road_price_4w_delhi():
     """Verify on-road price calculation for a 4W petrol car in Delhi via FastAPI."""

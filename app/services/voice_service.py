@@ -12,6 +12,7 @@ from fastapi import WebSocket
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.services.vehicle_knowledge import vehicle_knowledge
 
 try:
     from google import genai
@@ -42,7 +43,9 @@ class VoiceSession:
             "preferred_fuel": None,
             "interested_models": [],
             "research_topics": [],
-            "task_plan_active": False
+            "task_plan_active": False,
+            "last_referenced_vehicle_id": None,
+            "last_referenced_vehicle_name": None
         }
 
 
@@ -211,7 +214,6 @@ class VoiceService:
         base_freq = 190.0
         for i in range(num_samples):
             t = float(i) / sample_rate
-            word_idx = min(int(t / word_duration), num_words - 1)
             inflection = 1.0 + 0.15 * math.sin(2 * math.pi * 3.5 * t) + 0.08 * math.cos(2 * math.pi * 1.8 * t)
             freq = base_freq * inflection
 
@@ -241,11 +243,10 @@ class VoiceService:
     ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]], Dict[str, Any]]:
         """
         Processes user query and returns (response_text, recommended_vehicles, tool_executed, session_memory).
-        Supports English and Malayalam natively with autonomous AI agent capabilities.
+        Strictly grounds all automotive specifications, comparisons, and availability in the verified vehicle database.
         """
         start_time = time.time()
         text_lower = text.lower().strip()
-
         is_malayalam = language == "ml" or any('\u0d00' <= char <= '\u0d7f' for char in text)
 
         session = self.get_session(session_id) if session_id else None
@@ -258,66 +259,123 @@ class VoiceService:
             "preferred_fuel": None,
             "interested_models": [],
             "research_topics": [],
-            "task_plan_active": False
+            "task_plan_active": False,
+            "last_referenced_vehicle_id": None,
+            "last_referenced_vehicle_name": None
         }
 
-        # Update conversational memory context
-        if "research" in text_lower or "multimodal" in text_lower:
+        # Track conversation history in session
+        if session:
+            session.conversation_history.append({"role": "user", "content": text})
+            if len(session.conversation_history) > 12:
+                session.conversation_history = session.conversation_history[-12:]
+            session.last_active = datetime.now(timezone.utc)
+
+        # Update conversational memory context based on intent
+        if any(w in text_lower for w in ["schedule", "calendar", "tomorrow", "meeting", "ഷെഡ്യൂൾ", "കലണ്ടർ"]):
+            memory["user_intent"] = "Personal Assistant & Scheduling"
+            memory["active_agent"] = "Personal Assistant"
+        elif any(w in text_lower for w in ["research", "multimodal", "paper", "റിസർച്ച്"]):
             memory["user_intent"] = "Web Research & Intelligence"
             memory["active_agent"] = "Research Agent"
             if "Multimodal Models" not in memory["research_topics"]:
                 memory["research_topics"].append("Multimodal Models")
-        elif "document" in text_lower or "analysis" in text_lower:
+        elif any(w in text_lower for w in ["github", "issue", "code", "repo", "കോഡ്"]):
+            memory["user_intent"] = "Dev Assistance & GitHub"
+            memory["active_agent"] = "Dev Assistant"
+        elif any(w in text_lower for w in ["document", "analysis", "extract", "ഡോക്യുമെന്റ്"]):
             memory["user_intent"] = "Document Extraction & Analysis"
             memory["active_agent"] = "Document Agent"
-        elif "plan" in text_lower or "goal" in text_lower or "q4" in text_lower:
+        elif any(w in text_lower for w in ["plan", "planning", "task", "goal", "q4", "പ്ലാൻ"]):
             memory["user_intent"] = "Multi-Agent Planning"
             memory["active_agent"] = "Planning Agent"
             memory["task_plan_active"] = True
-        elif "summarize" in text_lower or "summary" in text_lower or "decision" in text_lower:
+        elif any(w in text_lower for w in ["summarize", "summary", "decision", "persist", "സംഗ്രഹം"]):
             memory["user_intent"] = "Memory Summarization"
             memory["active_agent"] = "Memory Agent"
 
-        # 1. Try Gemini API if key is available
+        # 1. First, check deterministic vehicle knowledge base for any vehicle query or missing vehicle
+        v_resp, v_vehicles, v_tool = vehicle_knowledge.answer_vehicle_query_deterministic(
+            query=text,
+            language=language,
+            session_memory=memory
+        )
+
+        # 2. Try Gemini API with strict vehicle grounding if available
         if self.gemini_client:
             try:
+                # Format retrieved vehicle records for grounding
+                grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
+                catalog_summary = vehicle_knowledge.get_available_catalog_summary()
+
                 system_prompt = (
-                    "You are AWY (Agent With You), a premium, production-ready AI agent platform with human-like conversation, "
-                    "intelligent agent coordination, persistent memory, and self-improving capabilities. "
+                    "You are AWY (Agent With You), a precision automotive AI assistant platform. "
                     f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'English'}. "
-                    "Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences)."
+                    "CRITICAL ZERO-HALLUCINATION RULES:\n"
+                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
+                    "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
+                    "3. If the user asks about a vehicle or feature NOT in the verified inventory, explicitly state: 'We do not currently have [vehicle] in our verified inventory. Our verified catalog currently covers: " + catalog_summary + ".'\n"
+                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences).\n\n"
+                    f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
                 )
+
+                # Build multi-turn context
+                conversation_context = ""
+                if session and len(session.conversation_history) > 1:
+                    history_lines = []
+                    for turn in session.conversation_history[-6:-1]:
+                        role = turn.get("role", "user")
+                        content = turn.get("content", "")
+                        history_lines.append(f"{role.capitalize()}: {content}")
+                    conversation_context = "PREVIOUS CONVERSATION:\n" + "\n".join(history_lines) + "\n\n"
+
+                combined_content = f"{conversation_context}User Query: {text}"
+
                 response = self.gemini_client.models.generate_content(
                     model=settings.GEMINI_MODEL,
-                    contents=text,
+                    contents=combined_content,
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_prompt,
-                        temperature=0.3,
+                        temperature=0.2,
                         max_output_tokens=300,
                     )
                 )
                 if response and response.text:
-                    recommended = self._get_contextual_vehicles(text_lower)
-                    tool_trace = {
-                        "tool_name": "gemini_multimodal_reasoning",
+                    resp_text = response.text.strip()
+                    tool_trace = v_tool or {
+                        "tool_name": "gemini_grounded_reasoning",
                         "status": "success",
                         "input_parameters": {"query": text, "language": "ml" if is_malayalam else "en"},
-                        "output_summary": f"Autonomous reasoning completed across active agent pipeline",
+                        "output_summary": f"Grounded reasoning executed with verified inventory schema",
                         "latency_ms": round((time.time() - start_time) * 1000, 2)
                     }
-                    return response.text.strip(), recommended, tool_trace, memory
-            except Exception as e:
-                logger.warning(f"Gemini reasoning error, falling back to local engine: {e}")
 
-        # 2. High-Fidelity Local Autonomous Agent Reasoning Engine
+                    if session:
+                        session.conversation_history.append({"role": "assistant", "content": resp_text})
+                    return resp_text, v_vehicles, tool_trace, memory
+            except Exception as e:
+                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {e}")
+
+        # 3. If vehicle query was matched deterministically, return it
+        if v_resp is not None:
+            if session:
+                session.conversation_history.append({"role": "assistant", "content": v_resp})
+            return v_resp, v_vehicles, v_tool, memory
+
+        # 4. Process non-vehicle domain intents through deterministic agent engine
         resp_text, vehicles, tool_trace = self._local_agent_reasoning(text_lower, is_malayalam, start_time)
+
+        if session:
+            session.conversation_history.append({"role": "assistant", "content": resp_text})
+
         return resp_text, vehicles, tool_trace, memory
 
     def _local_agent_reasoning(
         self, text: str, is_malayalam: bool, start_time: float
     ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
-        Deterministic, validated autonomous AI agent reasoning in English and Malayalam.
+        Deterministic, validated autonomous AI agent reasoning in English and Malayalam
+        for non-vehicle domain tasks.
         """
         # 1. Web Research / Multimodal Breakthroughs intent
         if any(w in text for w in ["research", "multimodal", "breakthrough", "paper", "റിസർച്ച്"]):
@@ -383,36 +441,7 @@ class VoiceService:
             }
             return resp, [], tool_trace
 
-        # 5. Vehicle / Nexon EV / Automotive queries (preserved for tests)
-        if any(w in text for w in ["nexon", "creta", "suv", "ev", "electric", "range", "ടെസ്റ്റ് ഡ്രൈവ്"]):
-            if "ev" in text or "electric" in text or "range" in text:
-                if is_malayalam:
-                    resp = "Tata Nexon EV ഒറ്റ ചാർജിൽ 465 കി.മീ ARAI സാക്ഷ്യപ്പെടുത്തിയ റേഞ്ച് നൽകുന്നു. ഇതിന്റെ എക്സ്-ഷോറൂം വില ₹16.99 ലക്ഷം മുതൽ ആരംഭിക്കുന്നു."
-                else:
-                    resp = "The Tata Nexon EV delivers an ARAI-certified range of up to 465 km per single charge, starting from ₹16.99 Lakh ex-showroom. Here are the exact specifications."
-                tool_trace = {
-                    "tool_name": "search_vehicles",
-                    "status": "success",
-                    "input_parameters": {"fuel_type": "Electric"},
-                    "output_summary": "Found Tata Nexon EV with 465 km range",
-                    "latency_ms": round((time.time() - start_time) * 1000 + 12.0, 1)
-                }
-                return resp, [self._demo_vehicles()[2]], tool_trace
-            else:
-                if is_malayalam:
-                    resp = "നിങ്ങളുടെ താല്പര്യത്തിനനുസരിച്ച് Tata Nexon ഉം Hyundai Creta യും മികച്ച തിരഞ്ഞെടുപ്പുകളാണ്. Nexon 5-സ്റ്റാർ GNCAP സുരക്ഷയും Creta പ്രീമിയം കംഫർട്ടും നൽകുന്നു."
-                else:
-                    resp = "For your SUV requirements, the Tata Nexon (5-star GNCAP safety) and Hyundai Creta are outstanding verified options. Here are their verified specifications."
-                tool_trace = {
-                    "tool_name": "search_vehicles",
-                    "status": "success",
-                    "input_parameters": {"category": "SUV"},
-                    "output_summary": "Retrieved verified models from inventory",
-                    "latency_ms": round((time.time() - start_time) * 1000 + 13.5, 1)
-                }
-                return resp, [self._demo_vehicles()[0], self._demo_vehicles()[1]], tool_trace
-
-        # 6. EMI / Calculation intent
+        # 5. EMI / Calculation intent
         if any(w in text for w in ["emi", "finance", "loan", "പലിശ", "ലോൺ", "calculator"]):
             if is_malayalam:
                 resp = "ഞങ്ങളുടെ ഫിനാൻസ് കാൽക്കുലേറ്റർ പ്രകാരം 10 ലക്ഷം രൂപ ലോണിന് 9.5% പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം ₹21,002 രൂപ EMI വരും."
@@ -427,12 +456,13 @@ class VoiceService:
             }
             return resp, [], tool_trace
 
-        # 7. General Greetings
+        # 6. General Greetings
         if any(w in text for w in ["hello", "hi", "hey", "നമസ്കാരം", "ഹലോ", "start", "good"]):
+            catalog_summary = vehicle_knowledge.get_available_catalog_summary()
             if is_malayalam:
-                resp = "നമസ്കാരം! ഞാൻ AWY, നിങ്ങളുടെ വോയ്‌സ്-ഫസ്റ്റ് AI അസിസ്റ്റന്റാണ്. വെബ് റിസർച്ച്, ഡോക്യുമെന്റ് അനാലിസിസ്, മൾട്ടി-ഏജന്റ് പ്ലാനിംഗ് എന്നിവയിൽ എങ്ങനെയാണ് സഹായിക്കേണ്ടത്?"
+                resp = f"നമസ്കാരം! ഞാൻ AWY, നിങ്ങളുടെ AI അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ ഇൻവെന്ററിയിലെ മോഡലുകൾ ({catalog_summary}) അല്ലെങ്കിൽ നിങ്ങളുടെ ദൈനംദിന ടാസ്കുകളിൽ എങ്ങനെയാണ് സഹായിക്കേണ്ടത്?"
             else:
-                resp = "Hello and welcome! I am AWY, your voice-first autonomous AI assistant. I can assist with real-time web research, document analysis, multi-agent planning, and task execution. How can I help you today?"
+                resp = f"Hello and welcome! I am AWY, your voice-first AI assistant. I can help you with verified vehicle specifications ({catalog_summary}), comparisons, web research, or scheduling. How can I help you today?"
             tool_trace = {
                 "tool_name": "init_dialogue_state",
                 "status": "success",
@@ -440,13 +470,13 @@ class VoiceService:
                 "output_summary": "Dialogue state initialized across multi-agent supervisor",
                 "latency_ms": round((time.time() - start_time) * 1000 + 5.0, 1)
             }
-            return resp, self._demo_vehicles()[:1], tool_trace
+            return resp, [], tool_trace
 
-        # 8. Default fallback
+        # 7. Default fallback
         if is_malayalam:
-            resp = "നിങ്ങളുടെ ചോദ്യം മനസ്സിലായി. ആഴത്തിലുള്ള വെബ് റിസർച്ച്, സങ്കീർണ്ണമായ പ്ലാനിംഗ്, അല്ലെങ്കിൽ കൃത്യമായ വിശകലനം എന്നിവ ചെയ്യാൻ ഞാൻ തയ്യാറാണ്."
+            resp = "നിങ്ങളുടെ ചോദ്യം മനസ്സിലായി. ഞങ്ങളുടെ വെരിഫൈഡ് വാഹന ഇൻവെന്ററി വിവരങ്ങൾ, ആഴത്തിലുള്ള റിസർച്ച്, അല്ലെങ്കിൽ സങ്കീർണ്ണമായ പ്ലാനിംഗ് എന്നിവ ചെയ്യാൻ ഞാൻ തയ്യാറാണ്."
         else:
-            resp = "I understand your request. I can execute autonomous web research, synthesize documents, generate structured multi-step plans, or retrieve data from persistent memory. What would you like to accomplish?"
+            resp = "I understand your request. I can retrieve verified vehicle specifications and comparisons from our catalog, execute web research, synthesize documents, or generate execution plans. What would you like to explore?"
         
         tool_trace = {
             "tool_name": "general_reasoning",
@@ -455,63 +485,19 @@ class VoiceService:
             "output_summary": "Reasoning synthesized with agent supervision",
             "latency_ms": round((time.time() - start_time) * 1000 + 8.0, 1)
         }
-        return resp, self._demo_vehicles()[:1], tool_trace
+        return resp, [], tool_trace
 
     def _demo_vehicles(self) -> List[Dict[str, Any]]:
-        return [
-            {
-                "id": "11111111-1111-1111-1111-111111111111",
-                "make": "Tata",
-                "model": "Nexon",
-                "variant": "Fearless Plus S",
-                "category": "SUV",
-                "fuel_type": "Petrol",
-                "transmission": "7-Speed DCA",
-                "ex_showroom_price": 1349000.0,
-                "ncap_rating": 5,
-                "mileage_kpl": 17.44,
-                "seating_capacity": 5,
-                "verified_source": "Apex Motors Verified Catalog 2026"
-            },
-            {
-                "id": "22222222-2222-2222-2222-222222222222",
-                "make": "Hyundai",
-                "model": "Creta",
-                "variant": "SX (O) 1.5 Turbo",
-                "category": "SUV",
-                "fuel_type": "Petrol",
-                "transmission": "7-Speed DCT",
-                "ex_showroom_price": 1999000.0,
-                "ncap_rating": 4,
-                "mileage_kpl": 18.4,
-                "seating_capacity": 5,
-                "verified_source": "Apex Motors Verified Catalog 2026"
-            },
-            {
-                "id": "33333333-3333-3333-3333-333333333333",
-                "make": "Tata",
-                "model": "Nexon EV",
-                "variant": "Empowered Plus Long Range",
-                "category": "SUV",
-                "fuel_type": "Electric",
-                "transmission": "Single-Speed Automatic",
-                "ex_showroom_price": 1699000.0,
-                "ev_range_km": 465.0,
-                "ncap_rating": 5,
-                "seating_capacity": 5,
-                "verified_source": "Apex Motors Verified Catalog 2026"
-            }
-        ]
+        """
+        Returns full verified inventory as single source of truth.
+        """
+        return vehicle_knowledge.get_inventory()
 
     def _get_contextual_vehicles(self, text: str) -> List[Dict[str, Any]]:
-        vehicles = self._demo_vehicles()
-        if "ev" in text or "electric" in text:
-            return [v for v in vehicles if v["fuel_type"] == "Electric"]
-        if "creta" in text or "hyundai" in text:
-            return [v for v in vehicles if v["make"] == "Hyundai"]
-        if "nexon" in text or "tata" in text:
-            return [v for v in vehicles if v["make"] == "Tata"]
-        return vehicles[:2]
+        matched = vehicle_knowledge.match_vehicles_in_text(text)
+        if matched:
+            return matched
+        return self._demo_vehicles()[:2]
 
 
 voice_service = VoiceService()

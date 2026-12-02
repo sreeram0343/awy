@@ -255,9 +255,7 @@ class HybridSearchService:
             results.append(item)
 
         elapsed_ms = round((time.perf_counter() - t_start) * 1000, 2)
-        logger.info(
-            f"Hybrid search '{request.query}' completed in {elapsed_ms}ms with {len(results)} matches"
-        )
+        logger.info("Hybrid search completed in %.2fms with %d matches", elapsed_ms, len(results))
 
         applied_filters_dict = {
             k: v for k, v in constraints.model_dump().items()

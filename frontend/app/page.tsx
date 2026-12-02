@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import React, { useState } from "react";
 import { Header, NavTab } from "../components/Header";
 import { VoiceAssistant } from "../components/VoiceAssistant";
@@ -13,7 +14,7 @@ export default function Home() {
   const [language, setLanguage] = useState<"en" | "ml">("en");
   const [connectionState, setConnectionState] = useState<string>("listening");
 
-  const handleSelectAgentPrompt = (prompt: string) => {
+  const handleSelectAgentPrompt = () => {
     setActiveTab("voice");
   };
 
@@ -28,6 +29,7 @@ export default function Home() {
         connectionState={connectionState}
       />
 
+      <Link className="mx-6 my-2 self-end text-sm underline" href="/staff">Staff CRM</Link>
       {/* Main Dynamic View Area */}
       <main className="flex-1 pb-16">
         {activeTab === "voice" && (
