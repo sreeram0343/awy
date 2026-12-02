@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Agent — Voice-First Automotive AI Platform",
+  title: "AWY — Agent With You | Autonomous AI Assistant Platform",
   description:
-    "AI-Powered Voice Automotive Sales and Customer Experience Platform for Apex Motors Kerala. Vehicle Discovery, Verified Specs, EMI Calculations, and Test Drive Bookings.",
+    "AWY (Agent With You) is a premium, production-ready AI assistant platform featuring real-time voice, persistent memory, multi-agent orchestration, and workspace integrations.",
 };
 
 export default function RootLayout({

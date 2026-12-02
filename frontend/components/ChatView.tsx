@@ -32,7 +32,12 @@ export const ChatView: React.FC<ChatViewProps> = ({ language }) => {
   ]);
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [chatSessionId, setChatSessionId] = useState("awy-chat-session");
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setChatSessionId("chat-session-" + Date.now().toString(36));
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -58,7 +63,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ language }) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          session_id: "chat-session-" + Math.random().toString(36).substring(2, 7),
+          session_id: chatSessionId,
           text: query,
           language,
         }),
