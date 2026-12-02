@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { SearchIcon, VoiceIcon, TasksIcon, MemoryIcon, AgentsIcon } from "./AwyIcons";
+import { SearchIcon, CarIcon, CompareIcon, DocumentIcon, CheckIcon, SettingsIcon } from "./AwyIcons";
 import type { NavTab } from "./Sidebar";
 
 interface CommandPaletteProps {
@@ -23,11 +23,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        if (isOpen) {
-          onClose();
-        } else {
-          // open handled by parent
-        }
+        if (isOpen) onClose();
       }
       if (e.key === "Escape" && isOpen) {
         onClose();
@@ -41,46 +37,47 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const quickActions = [
     {
-      label: "Check tomorrow's schedule",
-      desc: "Personal Assistant • Calendar sync",
-      prompt: "Can you check my schedule for tomorrow and prepare a summary?",
-      icon: SearchIcon,
+      label: "Find automatic cars under ₹15 lakh",
+      desc: "Vehicle Discovery • Budget & safety filtered",
+      prompt: "Find automatic cars under ₹15 lakh.",
+      icon: CarIcon,
     },
     {
-      label: "Plan my college project",
-      desc: "Planning Agent • Milestone graph",
-      prompt: "Plan my college project",
-      icon: TasksIcon,
+      label: "Compare two vehicles",
+      desc: "Side-by-side verified specifications",
+      prompt: "Compare Tata Nexon and Hyundai Creta",
+      icon: CompareIcon,
     },
     {
-      label: "Summarize this research paper",
-      desc: "Research Agent • Dense visual token synthesis",
-      prompt: "Summarize this research paper",
-      icon: SearchIcon,
+      label: "Calculate my monthly EMI",
+      desc: "Deterministic on-road & reducing-balance calculator",
+      tab: "finance" as NavTab,
+      icon: DocumentIcon,
     },
     {
-      label: "Show me GitHub issues",
-      desc: "Dev Assistant • sreeram0343/Evo-Adapt",
-      prompt: "Show me GitHub issues",
-      icon: AgentsIcon,
+      label: "Find suitable electric vehicles",
+      desc: "EV range, charging, and pricing",
+      prompt: "Find suitable electric vehicles.",
+      icon: CarIcon,
     },
     {
-      label: "Switch to Voice Mode",
-      desc: "Activate hands-free speech synthesis",
-      tab: "voice" as NavTab,
-      icon: VoiceIcon,
+      label: "Arrange a test drive",
+      desc: "Check dealership slot availability",
+      tab: "test_drives" as NavTab,
+      icon: CheckIcon,
     },
     {
-      label: "Inspect Persistent Memory",
-      desc: "Qdrant vector context and facts",
-      tab: "memory" as NavTab,
-      icon: MemoryIcon,
+      label: "Manage preferences & privacy",
+      desc: "Consent controls, saved preferences, and memory deletion",
+      tab: "settings" as NavTab,
+      icon: SettingsIcon,
     },
   ];
 
-  const filtered = quickActions.filter((a) =>
-    a.label.toLowerCase().includes(query.toLowerCase()) ||
-    a.desc.toLowerCase().includes(query.toLowerCase())
+  const filtered = quickActions.filter(
+    (a) =>
+      a.label.toLowerCase().includes(query.toLowerCase()) ||
+      a.desc.toLowerCase().includes(query.toLowerCase())
   );
 
   const handleExecute = (action: (typeof quickActions)[0]) => {
@@ -101,21 +98,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4">
-      {/* Backdrop */}
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs"
       />
 
-      {/* Palette Modal */}
-      <div className="relative w-full max-w-xl rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150">
+      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         <form onSubmit={handleCustomSubmit} className="flex items-center border-b border-slate-200 px-4 py-3">
-          <SearchIcon className="h-5 w-5 text-slate-400 mr-3" />
+          <SearchIcon className="mr-3 h-5 w-5 text-slate-400" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ask AWY anything, search commands, or jump to..."
+            placeholder="Ask AWY about cars, motorcycles, EMI, or test drives..."
             className="w-full text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
             autoFocus
           />
@@ -130,36 +125,39 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-80 overflow-y-auto p-2 space-y-1">
           <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-            Suggested Actions
+            Automotive Quick Actions
           </div>
           {filtered.map((item, idx) => {
             const Icon = item.icon;
             return (
-              <div
+              <button
                 key={idx}
+                type="button"
                 onClick={() => handleExecute(item)}
-                className="flex items-center justify-between rounded-xl px-3 py-2 text-xs hover:bg-blue-50/70 hover:text-blue-900 cursor-pointer transition"
+                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs hover:bg-indigo-50/70 transition"
               >
-                <div className="flex items-center space-x-3">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                <span className="flex items-center space-x-3">
+                  <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                     <Icon className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-slate-800">{item.label}</p>
-                    <p className="text-[11px] text-slate-400">{item.desc}</p>
-                  </div>
-                </div>
+                  </span>
+                  <span>
+                    <span className="block font-semibold text-slate-800">{item.label}</span>
+                    <span className="block text-[11px] text-slate-400">{item.desc}</span>
+                  </span>
+                </span>
                 <span className="text-[11px] text-slate-400 font-medium">↵</span>
-              </div>
+              </button>
             );
           })}
         </div>
 
         {query.trim() && (
-          <div className="border-t border-slate-100 bg-slate-50/60 p-2.5 px-4 text-xs text-slate-600 flex items-center justify-between">
-            <span>Press Enter to ask AWY: <strong>&ldquo;{query}&rdquo;</strong></span>
-            <span className="rounded bg-blue-600 px-2 py-0.5 text-white font-semibold text-[10px]">
-              Execute
+          <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+            <span>
+              Press Enter to ask AWY: <strong>&ldquo;{query}&rdquo;</strong>
+            </span>
+            <span className="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+              Ask AWY
             </span>
           </div>
         )}

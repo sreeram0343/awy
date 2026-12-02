@@ -1,5 +1,5 @@
-import { DealershipCRM } from "../../components/DealershipCRM";
+import { StaffPortal } from "../../components/StaffPortal";
 
 export default function StaffPage() {
-  return <DealershipCRM language="en" />;
+  return <StaffPortal />;
 }

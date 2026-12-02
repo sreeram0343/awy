@@ -14,7 +14,7 @@ interface VehicleCatalogViewProps {
   onOpenCompareView: () => void;
   comparingVehicles: Vehicle[];
   onToggleCompare: (vehicle: Vehicle) => void;
-  onOpenAddVehicleModal: () => void;
+  onOpenAddVehicleModal?: () => void;
   favourites: string[];
   onToggleFavourite: (vehicle: Vehicle) => void;
 }
@@ -262,13 +262,15 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
             </button>
           )}
 
-          <button
-            onClick={onOpenAddVehicleModal}
-            className="flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
-          >
-            <PlusIcon className="h-4 w-4 text-blue-600" />
-            <span>Add Vehicle</span>
-          </button>
+          {onOpenAddVehicleModal && (
+            <button
+              onClick={onOpenAddVehicleModal}
+              className="flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+            >
+              <PlusIcon className="h-4 w-4 text-blue-600" />
+              <span>Add Vehicle</span>
+            </button>
+          )}
         </div>
       </div>
 
