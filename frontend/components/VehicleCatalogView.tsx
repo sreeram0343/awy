@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { Vehicle } from "./VehicleCard";
 import { SearchIcon, HeartIcon, CompareIcon, PlusIcon } from "./AwyIcons";
+import { API_V1_BASE } from "../lib/api";
 
 interface VehicleCatalogViewProps {
   language: "en" | "ml";
@@ -59,7 +60,7 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
         if (maxPrice < 3000000) params.append("max_price", maxPrice.toString());
         if (minNcap > 0) params.append("min_ncap", minNcap.toString());
 
-        const url = `http://localhost:8000/api/v1/vehicles?${params.toString()}`;
+        const url = `${API_V1_BASE}/vehicles?${params.toString()}`;
         const res = await fetch(url);
         if (res.ok) {
           const json = await res.json();

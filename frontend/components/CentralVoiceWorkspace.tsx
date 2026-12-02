@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { WaveformSvg, SettingsIcon } from "./AwyIcons";
 import { Vehicle } from "./VehicleCard";
+import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 
 export interface ToolTrace {
   tool_name: string;
@@ -114,7 +115,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
   useEffect(() => {
     const fetchElevenLabsStatus = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/v1/voice/elevenlabs/config");
+        const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/config`);
         if (res.ok) {
           const json = await res.json();
           setElevenLabsConfig({
@@ -319,7 +320,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
     }
 
     try {
-      const wsUrl = `ws://localhost:8000/api/v1/voice/stream/${sessionId}`;
+      const wsUrl = `${getWebSocketOrigin()}/api/v1/voice/stream/${sessionId}`;
       const ws = new WebSocket(wsUrl);
       webSocketRef.current = ws;
 
@@ -379,7 +380,7 @@ export const CentralVoiceWorkspace: React.FC<CentralVoiceWorkspaceProps> = ({
     }
 
     try {
-      const res = await fetch("http://localhost:8000/api/v1/voice/text", {
+      const res = await fetch(`${API_V1_BASE}/voice/text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

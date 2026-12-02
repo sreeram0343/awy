@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { API_V1_BASE } from "../lib/api";
 
 interface VoiceSettingsModalProps {
   isOpen: boolean;
@@ -36,7 +37,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     let active = true;
     const fetchElevenLabsStatus = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/v1/voice/elevenlabs/config");
+        const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/config`);
         if (res.ok && active) {
           const json = await res.json();
           setElevenLabsConfig(json.data);
@@ -60,7 +61,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
           ? "നമസ്കാരം! AWY വോയ്‌സ് അസിസ്റ്റന്റ് സജീവമാണ്."
           : "Hello! AWY voice assistant is online and grounded in verified vehicle data.";
 
-      const res = await fetch("http://localhost:8000/api/v1/voice/elevenlabs/tts", {
+      const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

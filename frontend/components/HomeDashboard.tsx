@@ -9,6 +9,7 @@ import { NavTab } from "./Sidebar";
 
 import Image from "next/image";
 import { Vehicle } from "./VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 
 interface HomeDashboardProps {
   language: "en" | "ml";
@@ -76,7 +77,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     setMessages((prev) => [...prev, userMsg]);
 
     try {
-      const res = await fetch("http://localhost:8000/api/v1/voice/text", {
+      const res = await fetch(`${API_V1_BASE}/voice/text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

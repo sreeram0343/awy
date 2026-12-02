@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Vehicle } from "./VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 
 interface VehicleAdminModalProps {
   isOpen: boolean;
@@ -78,31 +79,32 @@ const VehicleAdminModalInner: React.FC<VehicleAdminModalProps> = ({
     try {
       const isEdit = Boolean(vehicleToEdit && vehicleToEdit.id);
       const url = isEdit
-        ? `http://localhost:8000/api/v1/vehicles/${vehicleToEdit!.id}`
-        : "http://localhost:8000/api/v1/vehicles";
+        ? `${API_V1_BASE}/vehicles/${vehicleToEdit!.id}`
+        : `${API_V1_BASE}/vehicles`;
       const method = isEdit ? "PUT" : "POST";
+
+      const token =
+        typeof window !== "undefined" ? window.sessionStorage.getItem("awy_staff_token") : null;
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (token) headers.Authorization = `Bearer ${token}`;
 
       const res = await fetch(url, {
         method,
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(payload),
       });
 
       if (!res.ok) {
-        throw new Error(`Failed to save vehicle: ${res.statusText}`);
+        const errBody = await res.json().catch(() => ({}));
+        setError(errBody?.detail || `Failed to save vehicle (${res.status}). Sign in as manager in Staff CRM.`);
+        return;
       }
 
       const json = await res.json();
       onSaveSuccess(json.data);
       onClose();
     } catch {
-      // Local fallback save
-      const fallbackVehicle: Vehicle = {
-        ...(payload as Vehicle),
-        id: vehicleToEdit ? vehicleToEdit.id : `v-${Date.now()}`,
-      };
-      onSaveSuccess(fallbackVehicle);
-      onClose();
+      setError("Unable to reach backend API to save vehicle.");
     } finally {
       setLoading(false);
     }
@@ -113,15 +115,26 @@ const VehicleAdminModalInner: React.FC<VehicleAdminModalProps> = ({
     if (!confirm(`Are you sure you want to delete ${vehicleToEdit.make} ${vehicleToEdit.model}?`)) return;
 
     setLoading(true);
+    setError(null);
     try {
-      await fetch(`http://localhost:8000/api/v1/vehicles/${vehicleToEdit.id}`, {
+      const token =
+        typeof window !== "undefined" ? window.sessionStorage.getItem("awy_staff_token") : null;
+      const headers: Record<string, string> = {};
+      if (token) headers.Authorization = `Bearer ${token}`;
+
+      const res = await fetch(`${API_V1_BASE}/vehicles/${vehicleToEdit.id}`, {
         method: "DELETE",
+        headers,
       });
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}));
+        setError(errBody?.detail || `Failed to delete vehicle (${res.status}). Manager sign-in required.`);
+        return;
+      }
       onDeleteSuccess(vehicleToEdit.id);
       onClose();
     } catch {
-      onDeleteSuccess(vehicleToEdit.id);
-      onClose();
+      setError("Unable to reach backend API to delete vehicle.");
     } finally {
       setLoading(false);
     }

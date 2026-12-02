@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { AudioVisualizer } from "./AudioVisualizer";
 import { AgentSidebar } from "./AgentSidebar";
+import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 
 interface ToolTrace {
   tool_name: string;
@@ -141,7 +142,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
 
   const initSession = async (): Promise<string> => {
     try {
-      const res = await fetch("http://localhost:8000/api/v1/voice/session", {
+      const res = await fetch(`${API_V1_BASE}/voice/session`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ language, dealership_id: "awy-core" }),
@@ -319,7 +320,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
       setSessionState("connecting");
       const currentSessionId = sessionId || (await initSession());
 
-      const wsUrl = `ws://localhost:8000/api/v1/voice/stream/${currentSessionId}`;
+      const wsUrl = `${getWebSocketOrigin()}/api/v1/voice/stream/${currentSessionId}`;
       const ws = new WebSocket(wsUrl);
       socketRef.current = ws;
 
@@ -451,7 +452,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
     setSessionState("processing");
     try {
       const currentSessionId = sessionId || (await initSession());
-      const res = await fetch("http://localhost:8000/api/v1/voice/text", {
+      const res = await fetch(`${API_V1_BASE}/voice/text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -484,7 +485,7 @@ export const VoiceAssistant: React.FC<VoiceAssistantProps> = ({
     setTimeout(() => setFeedbackLoggedId(null), 2000);
 
     try {
-      await fetch("http://localhost:8000/api/v1/voice/feedback", {
+      await fetch(`${API_V1_BASE}/voice/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

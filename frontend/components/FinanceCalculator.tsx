@@ -2,6 +2,7 @@
 
 import React, { useState, useId } from "react";
 import { Vehicle } from "./VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 
 interface FinanceCalculatorProps {
   selectedVehicle: Vehicle | null;
@@ -84,7 +85,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
     setLeadSuccessMsg("");
 
     try {
-      const res = await fetch("http://localhost:8000/api/v1/leads/dispatch", {
+      const res = await fetch(`${API_V1_BASE}/leads/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

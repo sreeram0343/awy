@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { API_V1_BASE } from "../lib/api";
 
 interface ChatViewProps {
   language: "en" | "ml";
@@ -58,7 +59,7 @@ export const ChatView: React.FC<ChatViewProps> = ({ language }) => {
       if (!chatSessionIdRef.current) {
         chatSessionIdRef.current = "chat-session-" + Date.now().toString(36);
       }
-      const res = await fetch("http://localhost:8000/api/v1/voice/text", {
+      const res = await fetch(`${API_V1_BASE}/voice/text`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

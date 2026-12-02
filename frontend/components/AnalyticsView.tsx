@@ -1,135 +1,178 @@
 "use client";
 
-import React, { useState } from "react";
-import { AnalyticsIcon, ClockIcon, CheckIcon } from "./AwyIcons";
+import React, { useCallback, useEffect, useState } from "react";
+import { API_V1_BASE } from "../lib/api";
 
 interface AnalyticsViewProps {
   language: "en" | "ml";
 }
 
+interface EvalSummary {
+  measured: boolean;
+  total_agent_runs: number;
+  average_latency_ms: number | null;
+  tool_success_rate_percent: number | null;
+  feedback_count: number;
+  csat_percent: number | null;
+  latest_benchmark: {
+    suite_name: string;
+    prompt_version: string;
+    passed_cases: number;
+    total_cases: number;
+    metrics: { pass_rate_percent?: number; avg_latency_ms?: number };
+    created_at: string;
+  } | null;
+}
+
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
-  const [timeframe, setTimeframe] = useState<"7D" | "30D" | "90D">("7D");
+  const [summary, setSummary] = useState<EvalSummary | null>(null);
+  const [httpStats, setHttpStats] = useState<{ request_count?: number; error_count?: number; average_latency_ms?: number } | null>(null);
+  const [runningEval, setRunningEval] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const metrics = [
-    { label: "Total Queries Run", value: "248", change: "+18%", icon: AnalyticsIcon, color: "blue" },
-    { label: "Total Time Saved", value: "14.8 hrs", change: "+24%", icon: ClockIcon, color: "purple" },
-    { label: "Avg Execution Latency", value: "22.4 ms", change: "-12%", icon: AnalyticsIcon, color: "emerald" },
-    { label: "Agent CSAT Score", value: "4.92 / 5", change: "+0.3", icon: CheckIcon, color: "amber" },
-  ];
+  const loadTelemetry = useCallback(async () => {
+    setErrorMsg(null);
+    try {
+      const [evRes, metRes] = await Promise.all([
+        fetch(`${API_V1_BASE}/operations/evaluation`),
+        fetch(`${API_V1_BASE}/metrics`),
+      ]);
+      if (evRes.ok) {
+        const j = await evRes.json();
+        setSummary(j.data);
+      }
+      if (metRes.ok) {
+        const m = await metRes.json();
+        setHttpStats(m.data);
+      }
+    } catch {
+      setErrorMsg("Backend telemetry endpoints are currently unreachable.");
+    }
+  }, []);
 
-  const agentDistribution = [
-    { name: "Personal Assistant (Scheduling & Email)", percentage: 38, count: "94 runs", color: "bg-purple-500" },
-    { name: "Research Agent (Multimodal & Literature)", percentage: 32, count: "79 runs", color: "bg-blue-500" },
-    { name: "Dev Assistant (GitHub & Code)", percentage: 18, count: "45 runs", color: "bg-emerald-500" },
-    { name: "Learning Agent (Memory & Optimization)", percentage: 12, count: "30 runs", color: "bg-amber-500" },
-  ];
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadTelemetry();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadTelemetry]);
+
+  const handleRunEvaluation = async () => {
+    setRunningEval(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`${API_V1_BASE}/operations/evaluate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt_version: "v1.0", config_version: "v1.0" }),
+      });
+      if (!res.ok) {
+        setErrorMsg(`Evaluation run failed (${res.status}).`);
+      } else {
+        await loadTelemetry();
+      }
+    } catch {
+      setErrorMsg("Unable to execute evaluation suite against backend.");
+    } finally {
+      setRunningEval(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-5 gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            {language === "ml" ? "അനലിറ്റിക്സ് & പെർഫോമൻസ്" : "Agent Telemetry & Analytics"}
+            {language === "ml" ? "അനലിറ്റിക്സ് & പെർഫോമൻസ്" : "Measured Agent Telemetry & Evaluations"}
           </h1>
           <p className="mt-1 text-xs text-slate-500">
-            Real-time tracking of speech recognition, intent execution latency, and token efficiency.
+            Live metrics derived strictly from persisted agent runs, tool records, and evaluation suites.
           </p>
         </div>
 
-        <div className="flex items-center space-x-1 rounded-xl border border-slate-200 bg-white p-1">
-          {(["7D", "30D", "90D"] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setTimeframe(t)}
-              className={`rounded-lg px-3 py-1 text-xs font-semibold transition ${
-                timeframe === t ? "bg-blue-600 text-white shadow-2xs" : "text-slate-600 hover:bg-slate-50"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+        <button
+          onClick={handleRunEvaluation}
+          disabled={runningEval}
+          className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+        >
+          {runningEval ? "Running LangGraph Eval..." : "Run Evaluation Suite"}
+        </button>
       </div>
 
-      {/* 4 Stat Badges */}
+      {errorMsg && (
+        <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {metrics.map((m, i) => (
-          <div key={i} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
-            <span className="text-xs font-medium text-slate-500">{m.label}</span>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-2xl font-bold text-slate-900">{m.value}</span>
-              <span className="text-xs font-semibold text-emerald-600">{m.change}</span>
-            </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <span className="text-xs font-medium text-slate-500">Persisted Agent Runs</span>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {summary ? summary.total_agent_runs : "—"}
           </div>
-        ))}
-      </div>
-
-      {/* Agent Workload Distribution */}
-      <div className="mt-6 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-xs">
-        <h3 className="text-sm font-bold text-slate-900">Workload Distribution by Specialist Agent</h3>
-        <p className="mt-0.5 text-xs text-slate-400">Proportion of queries routed through supervisor hierarchy</p>
-
-        <div className="mt-4 space-y-3">
-          {agentDistribution.map((item, idx) => (
-            <div key={idx} className="space-y-1">
-              <div className="flex justify-between text-xs font-medium text-slate-700">
-                <span>{item.name}</span>
-                <span className="text-slate-500">{item.count} ({item.percentage}%)</span>
-              </div>
-              <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
-                <div
-                  style={{ width: `${item.percentage}%` }}
-                  className={`h-full rounded-full ${item.color}`}
-                />
-              </div>
-            </div>
-          ))}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <span className="text-xs font-medium text-slate-500">Avg Agent Latency</span>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {summary?.average_latency_ms != null ? `${summary.average_latency_ms} ms` : "Unmeasured"}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <span className="text-xs font-medium text-slate-500">Tool Success Rate</span>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {summary?.tool_success_rate_percent != null ? `${summary.tool_success_rate_percent}%` : "Unmeasured"}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+          <span className="text-xs font-medium text-slate-500">Measured CSAT</span>
+          <div className="mt-2 text-2xl font-bold text-slate-900">
+            {summary?.csat_percent != null ? `${summary.csat_percent}%` : "No feedback yet"}
+          </div>
         </div>
       </div>
 
-      {/* Latency & Verification Benchmark */}
       <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <h4 className="text-xs font-bold text-slate-800">Voice Latency Benchmarks</h4>
-          <div className="mt-3 space-y-2 text-xs text-slate-600">
-            <div className="flex justify-between py-1 border-b border-slate-100">
-              <span>Speech-to-Text Recognition</span>
-              <span className="font-semibold text-slate-900">&lt; 40 ms</span>
+          <h4 className="text-xs font-bold text-slate-800">Latest Benchmark Run</h4>
+          {summary?.latest_benchmark ? (
+            <div className="mt-3 space-y-2 text-xs text-slate-600">
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span>Suite</span>
+                <span className="font-semibold text-slate-900">{summary.latest_benchmark.suite_name}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span>Passed Cases</span>
+                <span className="font-semibold text-emerald-700">
+                  {summary.latest_benchmark.passed_cases} / {summary.latest_benchmark.total_cases}
+                </span>
+              </div>
+              <div className="flex justify-between py-1">
+                <span>Prompt Version</span>
+                <span className="font-semibold text-slate-900">{summary.latest_benchmark.prompt_version}</span>
+              </div>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-100">
-              <span>Agent Intent Routing (Supervisor)</span>
-              <span className="font-semibold text-slate-900">18.2 ms</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-100">
-              <span>Interruption / Barge-in Cutoff</span>
-              <span className="font-semibold text-emerald-600">&lt; 90 ms</span>
-            </div>
-            <div className="flex justify-between py-1">
-              <span>Audio Synthesis Output</span>
-              <span className="font-semibold text-slate-900">32.0 ms</span>
-            </div>
-          </div>
+          ) : (
+            <p className="mt-3 text-xs text-slate-400">No persisted evaluation runs recorded yet.</p>
+          )}
         </div>
 
         <div className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-xs">
-          <h4 className="text-xs font-bold text-slate-800">Safety & Compliance Guardrails</h4>
+          <h4 className="text-xs font-bold text-slate-800">HTTP Gateway Metrics</h4>
           <div className="mt-3 space-y-2 text-xs text-slate-600">
-            <div className="flex items-center space-x-2 py-1 border-b border-slate-100">
-              <span className="text-emerald-500 font-bold">✓</span>
-              <span>Zero-Hallucination Fact Checking Active</span>
+            <div className="flex justify-between py-1 border-b border-slate-100">
+              <span>Total Requests</span>
+              <span className="font-semibold text-slate-900">{httpStats?.request_count ?? "—"}</span>
             </div>
-            <div className="flex items-center space-x-2 py-1 border-b border-slate-100">
-              <span className="text-emerald-500 font-bold">✓</span>
-              <span>DPDP Consent & Zero Client PII Exposure</span>
+            <div className="flex justify-between py-1 border-b border-slate-100">
+              <span>5xx Errors</span>
+              <span className="font-semibold text-slate-900">{httpStats?.error_count ?? "—"}</span>
             </div>
-            <div className="flex items-center space-x-2 py-1 border-b border-slate-100">
-              <span className="text-emerald-500 font-bold">✓</span>
-              <span>Bilingual Code-Switching Naturalizer</span>
-            </div>
-            <div className="flex items-center space-x-2 py-1">
-              <span className="text-emerald-500 font-bold">✓</span>
-              <span>Persistent Qdrant Vector Checkpoint Wall</span>
+            <div className="flex justify-between py-1">
+              <span>Mean Request Latency</span>
+              <span className="font-semibold text-slate-900">
+                {httpStats?.average_latency_ms != null ? `${httpStats.average_latency_ms} ms` : "—"}
+              </span>
             </div>
           </div>
         </div>

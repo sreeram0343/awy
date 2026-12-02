@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Vehicle } from "./VehicleCard";
 import { CheckIcon } from "./AwyIcons";
+import { API_V1_BASE } from "../lib/api";
 
 interface TestDriveModalProps {
   vehicle: Vehicle | null;
@@ -17,43 +18,61 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
   onClose,
   language,
 }) => {
-  const [userName, setUserName] = useState("Rohan Nambiar");
-  const [userPhone, setUserPhone] = useState("+91 98471 23456");
-  const [userEmail, setUserEmail] = useState("rohan.nambiar@example.com");
+  const [userName, setUserName] = useState("");
+  const [userPhone, setUserPhone] = useState("");
+  const [userEmail, setUserEmail] = useState("");
   const [dealershipId, setDealershipId] = useState("apex-kerala-01");
-  const [preferredSlot, setPreferredSlot] = useState("Tomorrow 10:00 AM");
-  const [consentGiven, setConsentGiven] = useState(true);
+  const [preferredDate, setPreferredDate] = useState("2027-02-20");
+  const [preferredSlot, setPreferredSlot] = useState("10:00 AM");
+  const [consentGiven, setConsentGiven] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [bookingStatus, setBookingStatus] = useState<string>("requested");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   if (!isOpen || !vehicle) return null;
 
+  const dealershipLocations: Record<string, string> = {
+    "apex-kerala-01": "Apex Motors Kochi (Edappally Hub)",
+    "apex-kerala-02": "Apex Motors Trivandrum (NH Bypass)",
+    "apex-kerala-03": "Apex Motors Calicut (Mavoor Road)",
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userName || !userPhone || !consentGiven) return;
+    if (!userName.trim() || !userPhone.trim() || !consentGiven) {
+      setErrorMsg("Name, phone number, and explicit consent are required.");
+      return;
+    }
 
     setLoading(true);
+    setErrorMsg(null);
     try {
-      await fetch("http://localhost:8000/api/v1/leads", {
+      const res = await fetch(`${API_V1_BASE}/leads/appointments/request`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          variant_id: vehicle.id,
-          vehicle_name: `${vehicle.make} ${vehicle.model} ${vehicle.variant}`,
-          user_name: userName,
-          user_phone: userPhone,
-          user_email: userEmail,
+          customer_name: userName.trim(),
+          customer_phone: userPhone.trim(),
+          customer_email: userEmail.trim() || null,
+          vehicle_model: `${vehicle.make} ${vehicle.model} ${vehicle.variant}`,
           dealership_id: dealershipId,
-          state_code: "KL",
-          computed_on_road_price: vehicle.ex_showroom_price * 1.15 + 38000,
+          dealership_location: dealershipLocations[dealershipId] || "Apex Motors Kochi Central",
+          preferred_date: preferredDate,
+          preferred_time_slot: preferredSlot,
           consent_given: consentGiven,
-          notes: `Priority test drive booked for ${preferredSlot}. Customer interested in ${vehicle.transmission} ${vehicle.fuel_type}.`,
+          notes: `Requested via web catalog for ${vehicle.transmission} ${vehicle.fuel_type}.`,
         }),
       });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(json?.detail || `Failed to submit request (${res.status}).`);
+        return;
+      }
+      setBookingStatus(json?.data?.status || "requested");
       setSubmitted(true);
     } catch {
-      // Local graceful fallback
-      setSubmitted(true);
+      setErrorMsg("Unable to reach the AWY booking service. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -61,6 +80,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
 
   const handleClose = () => {
     setSubmitted(false);
+    setErrorMsg(null);
     onClose();
   };
 
@@ -72,7 +92,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              {language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് ബുക്കിംഗ്" : "Schedule Priority Test Drive"}
+              {language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥന" : "Request Test Drive"}
             </h3>
             <p className="text-xs text-slate-400">
               {vehicle.make} {vehicle.model} • {vehicle.variant}
@@ -88,9 +108,13 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600">
               <CheckIcon className="h-8 w-8" />
             </div>
-            <h4 className="text-base font-bold text-slate-900">Test Drive Confirmed!</h4>
+            <h4 className="text-base font-bold text-slate-900">
+              Test Drive Request Submitted ({bookingStatus})
+            </h4>
             <p className="text-xs text-slate-500 max-w-xs mx-auto leading-relaxed">
-              Your appointment for <strong>{vehicle.make} {vehicle.model}</strong> at Apex Motors has been logged. Our relationship manager will contact you at {userPhone}.
+              Your request for <strong>{vehicle.make} {vehicle.model}</strong> on{" "}
+              <strong>{preferredDate}</strong> ({preferredSlot}) has been recorded with status{" "}
+              <strong>{bookingStatus}</strong>. Dealership staff will review and confirm availability.
             </p>
             <div className="pt-2">
               <button
@@ -103,11 +127,18 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-3.5 text-xs text-slate-700">
+            {errorMsg && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {errorMsg}
+              </div>
+            )}
+
             <div>
               <label className="font-semibold text-slate-700 block mb-1">Full Name</label>
               <input
                 type="text"
                 required
+                placeholder="Enter your full name"
                 value={userName}
                 onChange={(e) => setUserName(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 p-2.5 text-slate-800"
@@ -120,6 +151,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
                 <input
                   type="text"
                   required
+                  placeholder="+91 98470 00000"
                   value={userPhone}
                   onChange={(e) => setUserPhone(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 p-2.5 text-slate-800 font-mono"
@@ -129,6 +161,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
                 <label className="font-semibold text-slate-700 block mb-1">Email Address</label>
                 <input
                   type="email"
+                  placeholder="name@example.com"
                   value={userEmail}
                   onChange={(e) => setUserEmail(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 p-2.5 text-slate-800"
@@ -149,18 +182,30 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
               </select>
             </div>
 
-            <div>
-              <label className="font-semibold text-slate-700 block mb-1">Preferred Time Slot</label>
-              <select
-                value={preferredSlot}
-                onChange={(e) => setPreferredSlot(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-slate-800"
-              >
-                <option value="Tomorrow 10:00 AM">Tomorrow 10:00 AM (Morning Slot)</option>
-                <option value="Tomorrow 02:30 PM">Tomorrow 02:30 PM (Afternoon Slot)</option>
-                <option value="This Weekend Saturday 11:00 AM">This Weekend Saturday 11:00 AM</option>
-                <option value="This Weekend Sunday 03:00 PM">This Weekend Sunday 03:00 PM</option>
-              </select>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Preferred Date</label>
+                <input
+                  type="date"
+                  required
+                  value={preferredDate}
+                  onChange={(e) => setPreferredDate(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 p-2.5 text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 block mb-1">Time Slot</label>
+                <select
+                  value={preferredSlot}
+                  onChange={(e) => setPreferredSlot(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-slate-800"
+                >
+                  <option value="10:00 AM">10:00 AM</option>
+                  <option value="11:30 AM">11:30 AM</option>
+                  <option value="02:30 PM">02:30 PM</option>
+                  <option value="04:30 PM">04:30 PM</option>
+                </select>
+              </div>
             </div>
 
             <div className="flex items-start space-x-2 pt-1">
@@ -172,7 +217,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
               <label htmlFor="consent-check" className="text-[11px] text-slate-500 leading-tight cursor-pointer">
-                I provide consent under DPDP Act 2023 for Apex Motors to schedule my vehicle test drive and send appointment updates.
+                I provide consent for Apex Motors to process my contact details to coordinate this test drive request.
               </label>
             </div>
 
@@ -189,7 +234,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
                 disabled={loading || !consentGiven}
                 className="rounded-xl bg-blue-600 px-5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
               >
-                {loading ? "Confirming..." : "Confirm Test Drive"}
+                {loading ? "Submitting..." : "Submit Request"}
               </button>
             </div>
           </form>

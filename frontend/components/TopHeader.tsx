@@ -27,24 +27,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   const notifications = [
     {
       id: "n1",
-      title: "Calendar Event Tomorrow",
-      desc: "AI Project Standup at 10:00 AM & Research Review at 2:30 PM",
-      time: "10 min ago",
-      type: "calendar",
-    },
-    {
-      id: "n2",
-      title: "Research Agent Completed",
-      desc: "Synthesized 6 academic benchmark publications on multimodal models",
-      time: "45 min ago",
-      type: "agent",
-    },
-    {
-      id: "n3",
-      title: "GitHub Sync Active",
-      desc: "3 open issues synced from sreeram0343/Evo-Adapt",
-      time: "2 hours ago",
-      type: "github",
+      title: "AWY Automotive Concierge",
+      desc: "Ask about SUVs, EVs, on-road Kerala pricing, or request a test drive.",
+      time: "Active",
+      type: "vehicle",
     },
   ];
 
@@ -135,13 +121,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                     key={item.id}
                     onClick={() => {
                       if (onSelectPrompt) {
-                        onSelectPrompt(
-                          item.type === "calendar"
-                            ? "Can you check my schedule for tomorrow and prepare a summary?"
-                            : item.type === "github"
-                            ? "Show me GitHub issues"
-                            : "Summarize this research paper"
-                        );
+                        onSelectPrompt("Show me 5-star safety SUVs under 15 lakh");
                       }
                       setShowNotifications(false);
                     }}

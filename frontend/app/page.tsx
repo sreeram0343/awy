@@ -22,6 +22,7 @@ import { CommandPalette } from "../components/CommandPalette";
 import { VoiceSettingsModal } from "../components/VoiceSettingsModal";
 import { HelpModal } from "../components/HelpModal";
 import { Vehicle } from "../components/VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<NavTab>("home");
@@ -47,7 +48,7 @@ export default function Home() {
   useEffect(() => {
     const loadVehicles = async () => {
       try {
-        const res = await fetch("http://localhost:8000/api/v1/vehicles");
+        const res = await fetch(`${API_V1_BASE}/vehicles`);
         if (res.ok) {
           const json = await res.json();
           if (json.data && Array.isArray(json.data)) {
