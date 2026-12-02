@@ -173,8 +173,8 @@ class CatalogService:
         # Seed showcase vehicles with stable UUIDs + Grand Vitara + remaining pilot_vehicles.json entries
         seed_records: List[Dict[str, Any]] = [
             {
-                "vehicle_id": uuid.UUID("11111111-1111-1111-1111-111111111111"),
-                "variant_id": uuid.UUID("11111111-1111-1111-1111-111111111111"),
+                "vehicle_id": uuid.UUID("a1111111-1111-4111-a111-111111111111"),
+                "variant_id": uuid.UUID("a1111111-1111-4111-a111-111111111111"),
                 "make": "Tata",
                 "model": "Nexon",
                 "variant": "Fearless Plus S",
@@ -196,8 +196,8 @@ class CatalogService:
                 "image_url": "/vehicles/tata_nexon.jpg",
             },
             {
-                "vehicle_id": uuid.UUID("22222222-2222-2222-2222-222222222222"),
-                "variant_id": uuid.UUID("22222222-2222-2222-2222-222222222222"),
+                "vehicle_id": uuid.UUID("a2222222-2222-4222-a222-222222222222"),
+                "variant_id": uuid.UUID("a2222222-2222-4222-a222-222222222222"),
                 "make": "Hyundai",
                 "model": "Creta",
                 "variant": "SX (O) 1.5 Turbo",
@@ -219,8 +219,8 @@ class CatalogService:
                 "image_url": "/vehicles/hyundai_creta.jpg",
             },
             {
-                "vehicle_id": uuid.UUID("33333333-3333-3333-3333-333333333333"),
-                "variant_id": uuid.UUID("33333333-3333-3333-3333-333333333333"),
+                "vehicle_id": uuid.UUID("a3333333-3333-4333-a333-333333333333"),
+                "variant_id": uuid.UUID("a3333333-3333-4333-a333-333333333333"),
                 "make": "Tata",
                 "model": "Nexon EV",
                 "variant": "Empowered Plus Long Range",
@@ -242,8 +242,8 @@ class CatalogService:
                 "image_url": "/vehicles/tata_nexon_ev.jpg",
             },
             {
-                "vehicle_id": uuid.UUID("44444444-4444-4444-4444-444444444444"),
-                "variant_id": uuid.UUID("44444444-4444-4444-4444-444444444444"),
+                "vehicle_id": uuid.UUID("a4444444-4444-4444-a444-444444444444"),
+                "variant_id": uuid.UUID("a4444444-4444-4444-a444-444444444444"),
                 "make": "Mahindra",
                 "model": "XUV700",
                 "variant": "AX7 L AWD",
@@ -265,8 +265,8 @@ class CatalogService:
                 "image_url": "/vehicles/tata_nexon.jpg",
             },
             {
-                "vehicle_id": uuid.UUID("55555555-5555-5555-5555-555555555555"),
-                "variant_id": uuid.UUID("55555555-5555-5555-5555-555555555555"),
+                "vehicle_id": uuid.UUID("a5555555-5555-4555-a555-555555555555"),
+                "variant_id": uuid.UUID("a5555555-5555-4555-a555-555555555555"),
                 "make": "Maruti Suzuki",
                 "model": "Grand Vitara",
                 "variant": "Alpha Plus Strong Hybrid",
@@ -288,8 +288,8 @@ class CatalogService:
                 "image_url": "/vehicles/hyundai_creta.jpg",
             },
             {
-                "vehicle_id": uuid.UUID("66666666-6666-6666-6666-666666666666"),
-                "variant_id": uuid.UUID("66666666-6666-6666-6666-666666666666"),
+                "vehicle_id": uuid.UUID("a6666666-6666-4666-a666-666666666666"),
+                "variant_id": uuid.UUID("a6666666-6666-4666-a666-666666666666"),
                 "make": "Tata",
                 "model": "Punch",
                 "variant": "Creative Flagship DT",
@@ -398,7 +398,7 @@ class CatalogService:
                         )
                         db.add(variant)
                         await db.flush()
-                        s_data = v_data.get("specs", {})
+                        s_data = v_data.get("spec") or v_data.get("specs") or {}
                         db.add(
                             Spec(
                                 variant_id=variant.id,
@@ -413,13 +413,25 @@ class CatalogService:
                                 extra_features=s_data.get("extra_features"),
                             )
                         )
-                        for state_code, price in v_data.get("prices", {}).items():
+                        raw_prices = v_data.get("prices", [])
+                        if isinstance(raw_prices, dict):
+                            price_rows = [
+                                {"state_code": sc, "ex_showroom_price": pr}
+                                for sc, pr in raw_prices.items()
+                            ]
+                        else:
+                            price_rows = raw_prices
+                        for pr in price_rows:
                             db.add(
                                 PriceHistory(
                                     variant_id=variant.id,
-                                    state_code=state_code,
-                                    ex_showroom_price=price,
-                                    effective_date=date.today(),
+                                    state_code=pr["state_code"],
+                                    ex_showroom_price=float(pr["ex_showroom_price"]),
+                                    effective_date=(
+                                        date.fromisoformat(pr["effective_date"])
+                                        if pr.get("effective_date")
+                                        else date.today()
+                                    ),
                                     source_version="pilot-json-v1",
                                 )
                             )
@@ -506,6 +518,13 @@ class CatalogService:
 
                 results.append(item)
 
+        results.sort(
+            key=lambda x: (
+                0 if (inv_map.get(uuid.UUID(x["id"])) and inv_map[uuid.UUID(x["id"])].is_featured) else 1,
+                x["make"],
+                x["model"],
+            )
+        )
         return results[offset : offset + limit]
 
     async def get_vehicle_by_id(
