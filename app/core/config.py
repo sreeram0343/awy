@@ -35,6 +35,13 @@ class Settings(BaseSettings):
     DEFAULT_LANGUAGE: str = "en"
     VOICE_SAMPLE_RATE: int = 16000
 
+    # ElevenLabs Voice Agent & TTS Configuration
+    ELEVENLABS_API_KEY: Optional[str] = None
+    ELEVENLABS_VOICE_ID: str = "21m00Tcm4TlvDq8ikWAM"
+    ELEVENLABS_AGENT_ID: Optional[str] = None
+    ELEVENLABS_MODEL_ID: str = "eleven_multilingual_v2"
+    ELEVENLABS_API_URL: str = "https://api.elevenlabs.io/v1"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
