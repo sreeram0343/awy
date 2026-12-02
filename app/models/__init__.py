@@ -22,6 +22,7 @@ from app.models.agent_ops import (
     CustomerFeedback,
     EvaluationResult,
     AuditLog,
+    ImprovementProposal,
 )
 
 __all__ = [
@@ -51,4 +52,5 @@ __all__ = [
     "CustomerFeedback",
     "EvaluationResult",
     "AuditLog",
+    "ImprovementProposal",
 ]

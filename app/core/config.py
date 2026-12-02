@@ -1,13 +1,15 @@
-from typing import Optional
+from typing import Dict, List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     PROJECT_NAME: str = "AWY Automotive Backend"
     ENVIRONMENT: str = "development"
+    APP_ENV: Optional[str] = None
     LOG_LEVEL: str = "INFO"
     API_V1_STR: str = "/api/v1"
     SECRET_KEY: str = "change-this-in-production-awy-secret-key-2026"
+    ALLOWED_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # Database Configuration
     POSTGRES_USER: str = "awy_user"
@@ -19,6 +21,7 @@ class Settings(BaseSettings):
     SQLITE_FALLBACK_URL: str = "sqlite+aiosqlite:///./awy_dev.db"
 
     # Qdrant Configuration
+    QDRANT_URL: Optional[str] = None
     QDRANT_HOST: str = "localhost"
     QDRANT_PORT: int = 6333
     QDRANT_API_KEY: Optional[str] = None
@@ -26,10 +29,11 @@ class Settings(BaseSettings):
     QDRANT_LOCAL_PATH: str = "./qdrant_storage"
 
     # Embedding Configuration
-    EMBEDDING_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     EMBEDDING_DIMENSION: int = 384
 
     # AI and Voice Configuration
+    LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.0-flash"
     DEFAULT_LANGUAGE: str = "en"
@@ -49,10 +53,50 @@ class Settings(BaseSettings):
     )
 
     @property
+    def active_env(self) -> str:
+        return (self.APP_ENV or self.ENVIRONMENT or "development").lower()
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        origins = [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+        return origins or ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    @property
     def get_database_url(self) -> str:
         if self.DATABASE_URL:
             return self.DATABASE_URL
         return f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+
+    def get_diagnostics(self) -> Dict[str, object]:
+        """Returns non-secret environment readiness status for startup logs and staff admin."""
+        db_url = self.get_database_url
+        has_gemini = bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
+        has_elevenlabs = bool(self.ELEVENLABS_API_KEY and self.ELEVENLABS_API_KEY.strip())
+        using_default_secret = self.SECRET_KEY == "change-this-in-production-awy-secret-key-2026"
+        return {
+            "environment": self.active_env,
+            "database_engine": "postgresql" if db_url.startswith("postgresql") else "sqlite",
+            "qdrant_target": self.QDRANT_URL or f"{self.QDRANT_HOST}:{self.QDRANT_PORT}",
+            "embedding_model": self.EMBEDDING_MODEL,
+            "services": {
+                "gemini_llm": {
+                    "configured": has_gemini,
+                    "required": False,
+                    "missing_vars": [] if has_gemini else ["GEMINI_API_KEY"],
+                    "behavior_when_missing": "Uses deterministic LangGraph + catalog/finance tools without generative phrasing.",
+                },
+                "elevenlabs_voice": {
+                    "configured": has_elevenlabs,
+                    "required": False,
+                    "missing_vars": [] if has_elevenlabs else ["ELEVENLABS_API_KEY"],
+                    "behavior_when_missing": "Reports unconfigured; browser falls back to Web Speech / typed consultation (no fake audio).",
+                },
+            },
+            "security": {
+                "secret_key_is_default": using_default_secret,
+                "cors_origins_count": len(self.cors_origins_list),
+            },
+        }
 
 
 settings = Settings()

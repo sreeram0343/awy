@@ -43,6 +43,12 @@ async def get_runtime_metrics():
     return APIEnvelope[dict](data=metrics_collector.snapshot())
 
 
+@router.get("/health/diagnostics", response_model=APIEnvelope[dict])
+async def environment_diagnostics():
+    """Expose non-secret environment and provider readiness status."""
+    return APIEnvelope[dict](data=settings.get_diagnostics())
+
+
 @router.get("/health", response_model=APIEnvelope[SystemHealthData])
 async def health_check(db: AsyncSession = Depends(get_db)):
     """

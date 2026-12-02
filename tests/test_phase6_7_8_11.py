@@ -104,3 +104,66 @@ async def test_evaluation_runner_feedback_and_observability(client):
     metrics = await client.get("/api/v1/metrics")
     assert metrics.status_code == 200
     assert metrics.json()["data"]["request_count"] >= 5
+
+    diag = await client.get("/api/v1/health/diagnostics")
+    assert diag.status_code == 200
+    diag_data = diag.json()["data"]
+    assert "services" in diag_data
+    assert "gemini_llm" in diag_data["services"]
+    assert "elevenlabs_voice" in diag_data["services"]
+
+
+@pytest.mark.asyncio
+async def test_governed_improvement_proposals_lifecycle(client, test_db):
+    from app.core.staff import issue_credential
+
+    mgr_token = await issue_credential(test_db, "prop-mgr", "apex-kerala-01", "manager")
+    viewer_token = await issue_credential(test_db, "prop-view", "apex-kerala-01", "viewer")
+
+    # Record negative customer feedback to trigger a real proposal
+    fb = await client.post(
+        "/api/v1/operations/feedback",
+        json={
+            "query": "Does Creta come in AWD?",
+            "response_text": "Here are Creta details.",
+            "rating": "negative",
+            "category": "missing_attribute",
+            "language": "en",
+        },
+    )
+    assert fb.status_code == 200
+
+    # Viewers cannot generate or approve proposals
+    assert (
+        await client.post(
+            "/api/v1/operations/proposals/generate",
+            headers={"Authorization": f"Bearer {viewer_token}"},
+        )
+    ).status_code == 403
+
+    gen = await client.post(
+        "/api/v1/operations/proposals/generate",
+        headers={"Authorization": f"Bearer {mgr_token}"},
+    )
+    assert gen.status_code == 200
+    proposals = gen.json()["data"]
+    assert len(proposals) >= 1
+    pid = proposals[0]["id"]
+    assert proposals[0]["status"] == "draft"
+
+    # Manager reviews & approves, then can roll back
+    app_resp = await client.post(
+        f"/api/v1/operations/proposals/{pid}/review",
+        headers={"Authorization": f"Bearer {mgr_token}"},
+        json={"decision": "approved", "notes": "Verified against evaluation suite"},
+    )
+    assert app_resp.status_code == 200
+    assert app_resp.json()["data"]["status"] == "approved"
+
+    rb_resp = await client.post(
+        f"/api/v1/operations/proposals/{pid}/review",
+        headers={"Authorization": f"Bearer {mgr_token}"},
+        json={"decision": "rolled_back", "notes": "Reverted to baseline prompt"},
+    )
+    assert rb_resp.status_code == 200
+    assert rb_resp.json()["data"]["status"] == "rolled_back"

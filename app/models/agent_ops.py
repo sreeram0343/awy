@@ -176,3 +176,41 @@ class AuditLog(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
+
+
+class ImprovementProposal(Base):
+    """Governed agent improvement proposal requiring human review before promotion."""
+
+    __tablename__ = "improvement_proposals"
+    __table_args__ = (
+        CheckConstraint(
+            "proposal_type IN ('prompt_config','agent_routing','retrieval_config','kb_update','escalation_rule')",
+            name="ck_improvement_proposal_type",
+        ),
+        CheckConstraint(
+            "status IN ('draft','evaluated','approved','rejected','rolled_back')",
+            name="ck_improvement_proposal_status",
+        ),
+        Index("idx_proposals_dealer_status", "dealership_id", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    dealership_id: Mapped[str] = mapped_column(String(50), nullable=False, index=True, default="apex-kerala-01")
+    proposal_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    target_component: Mapped[str] = mapped_column(String(80), nullable=False)
+    proposed_diff_json: Mapped[Dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    baseline_eval_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("evaluation_results.id", ondelete="SET NULL"), nullable=True
+    )
+    candidate_eval_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("evaluation_results.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(25), nullable=False, default="draft", index=True)
+    reviewed_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    review_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
+    )
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

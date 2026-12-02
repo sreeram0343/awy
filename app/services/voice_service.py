@@ -233,28 +233,19 @@ class VoiceService:
                 session.conversation_history = session.conversation_history[-12:]
             session.last_active = datetime.now(timezone.utc)
 
-        # Update conversational memory context based on intent
-        if any(w in text_lower for w in ["schedule", "calendar", "tomorrow", "meeting", "ഷെഡ്യൂൾ", "കലണ്ടർ"]):
-            memory["user_intent"] = "Personal Assistant & Scheduling"
-            memory["active_agent"] = "Personal Assistant"
-        elif any(w in text_lower for w in ["research", "multimodal", "paper", "റിസർച്ച്"]):
-            memory["user_intent"] = "Web Research & Intelligence"
-            memory["active_agent"] = "Research Agent"
-            if "Multimodal Models" not in memory["research_topics"]:
-                memory["research_topics"].append("Multimodal Models")
-        elif any(w in text_lower for w in ["github", "issue", "code", "repo", "കോഡ്"]):
-            memory["user_intent"] = "Dev Assistance & GitHub"
-            memory["active_agent"] = "Dev Assistant"
-        elif any(w in text_lower for w in ["document", "analysis", "extract", "ഡോക്യുമെന്റ്"]):
-            memory["user_intent"] = "Document Extraction & Analysis"
-            memory["active_agent"] = "Document Agent"
-        elif any(w in text_lower for w in ["plan", "planning", "task", "goal", "q4", "പ്ലാൻ"]):
-            memory["user_intent"] = "Multi-Agent Planning"
-            memory["active_agent"] = "Planning Agent"
-            memory["task_plan_active"] = True
-        elif any(w in text_lower for w in ["summarize", "summary", "decision", "persist", "സംഗ്രഹം"]):
-            memory["user_intent"] = "Memory Summarization"
-            memory["active_agent"] = "Memory Agent"
+        # Update automotive conversational context
+        if any(w in text_lower for w in ["emi", "loan", "finance", "on-road", "on road", "ഇഎംഐ", "ലോൺ"]):
+            memory["user_intent"] = "Automotive Financing & EMI"
+            memory["active_agent"] = "Finance Agent"
+        elif any(w in text_lower for w in ["test drive", "appointment", "slot", "ടെസ്റ്റ് ഡ്രൈവ്"]):
+            memory["user_intent"] = "Test Drive Coordination"
+            memory["active_agent"] = "Appointment Agent"
+        elif any(w in text_lower for w in ["compare", "vs", "versus", "താരതമ്യം"]):
+            memory["user_intent"] = "Vehicle Comparison"
+            memory["active_agent"] = "Vehicle Knowledge Agent"
+        else:
+            memory["user_intent"] = "Automotive Discovery & Advice"
+            memory["active_agent"] = "Vehicle Discovery Agent"
 
         # 1. First, check deterministic vehicle knowledge base for any vehicle query or missing vehicle
         v_resp, v_vehicles, v_tool = vehicle_knowledge.answer_vehicle_query_deterministic(
@@ -336,118 +327,49 @@ class VoiceService:
         self, text: str, is_malayalam: bool, start_time: float
     ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]]]:
         """
-        Deterministic, validated autonomous AI agent reasoning in English and Malayalam
-        for non-vehicle domain tasks.
+        Automotive-only deterministic consultation fallback (English and Malayalam).
         """
-        # 1. Web Research / Multimodal Breakthroughs intent
-        if any(w in text for w in ["research", "multimodal", "breakthrough", "paper", "റിസർച്ച്"]):
-            if is_malayalam:
-                resp = "മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകളെക്കുറിച്ചുള്ള പുതിയ കണ്ടെത്തലുകൾ ഞാൻ വിശകലനം ചെയ്തു: പുതിയ ആർക്കിടെക്ചറുകൾ ചിത്രങ്ങളും ടെക്സ്റ്റും ഒരേസമയം അപഗ്രഥിച്ച് 40% കൂടുതൽ കൃത്യത നൽകുന്നു."
-            else:
-                resp = "I have synthesized recent breakthroughs in multimodal reasoning models: frontier architectures combine dense visual token encoders with cross-attention, demonstrating a 40% reduction in spatial hallucination benchmarks."
-            
-            tool_trace = {
-                "tool_name": "web_research",
-                "status": "success",
-                "input_parameters": {"query": "multimodal reasoning breakthroughs 2026", "sources": 6},
-                "output_summary": "Retrieved 6 verified academic papers; synthesized cross-attention benchmarks",
-                "latency_ms": round((time.time() - start_time) * 1000 + 22.0, 1)
-            }
-            return resp, [], tool_trace
+        from app.services.financial.emi_engine import emi_engine
 
-        # 2. Document Analysis / Action Items intent
-        if any(w in text for w in ["document", "analyze", "extract", "action item", "ഡോക്യുമെന്റ്"]):
-            if is_malayalam:
-                resp = "ഡോക്യുമെന്റ് ഘടന വിജയകരമായി അപഗ്രഥിച്ചു: പ്രധാനപ്പെട്ട 3 ഓപ്പറേഷണൽ ഘട്ടങ്ങൾ കണ്ടെത്തി, 5 ഉയർന്ന മുൻഗണനാ ആക്ഷൻ ഐറ്റങ്ങൾ എക്സ്ട്രാക്റ്റ് ചെയ്തു."
-            else:
-                resp = "Document structure analyzed successfully: parsed 3 core operational sections, identified 5 high-priority milestones, and mapped accountability ownership across the multi-agent execution pipeline."
-            
-            tool_trace = {
-                "tool_name": "document_analysis",
-                "status": "success",
-                "input_parameters": {"parser": "structured_ast", "milestones_extracted": 5},
-                "output_summary": "Extracted 5 action items and scheduled cross-functional ownership",
-                "latency_ms": round((time.time() - start_time) * 1000 + 19.5, 1)
-            }
-            return resp, [], tool_trace
-
-        # 3. Multi-Agent Task Planning / Q4 Goals intent
-        if any(w in text for w in ["plan", "planning", "task", "goal", "q4", "പ്ലാൻ"]):
-            if is_malayalam:
-                resp = "ഞാൻ ഒരു മൾട്ടി-സ്റ്റെപ്പ് ടാസ്ക് എക്സിക്യൂഷൻ പ്ലാൻ തയ്യാറാക്കി: ഘട്ടം 1 ഇവാല്യൂവേഷൻ മെട്രിക്സ് നിശ്ചയിക്കുന്നു, ഘട്ടം 2 സ്പെഷ്യലിസ്റ്റ് ഏജന്റുകളെ ഏകോപിപ്പിക്കുന്നു, ഘട്ടം 3 ഓട്ടോമേറ്റഡ് ഫീഡ്‌ബാക്ക് ഒപ്റ്റിമൈസ് ചെയ്യുന്നു."
-            else:
-                resp = "I have generated an autonomous multi-step execution plan: Phase 1 establishes benchmark evaluation metrics; Phase 2 orchestrates specialist agent workflows; Phase 3 activates continuous feedback optimization."
-            
-            tool_trace = {
-                "tool_name": "multi_agent_planner",
-                "status": "success",
-                "input_parameters": {"workflow": "hierarchical_langgraph", "phases": 3},
-                "output_summary": "Generated 3-phase execution graph with dependency tracking",
-                "latency_ms": round((time.time() - start_time) * 1000 + 16.8, 1)
-            }
-            return resp, [], tool_trace
-
-        # 4. Summarize Conversation / Memory intent
-        if any(w in text for w in ["summarize", "summary", "decision", "persist", "memory", "സംഗ്രഹം"]):
-            if is_malayalam:
-                resp = "ഈ സെഷനിലെ പ്രധാന തീരുമാനങ്ങളും ചർച്ചകളും സംഗ്രഹിച്ച് ഏജന്റിന്റെ വെക്റ്റർ മെമ്മറിയിലേക്ക് വിജയകരമായി സേവ് ചെയ്തിട്ടുണ്ട്."
-            else:
-                resp = "Session summary compiled and persisted to agent vector memory: logged active intent constraints, execution parameters, and consensus recommendations for seamless future retrieval."
-            
-            tool_trace = {
-                "tool_name": "memory_summarizer",
-                "status": "success",
-                "input_parameters": {"index": "qdrant_vector_store", "retention": "permanent"},
-                "output_summary": "Session context indexed into vector storage for zero-loss memory",
-                "latency_ms": round((time.time() - start_time) * 1000 + 15.2, 1)
-            }
-            return resp, [], tool_trace
-
-        # 5. EMI / Calculation intent
+        # 1. Automotive Financing / EMI intent using deterministic emi_engine
         if any(w in text for w in ["emi", "finance", "loan", "പലിശ", "ലോൺ", "calculator"]):
+            calc = emi_engine.calculate_emi(
+                total_price=1300000.0,
+                down_payment=300000.0,
+                tenure_months=60,
+                annual_interest_rate=9.5,
+                include_schedule=False,
+            )
+            emi_val = f"₹{calc['monthly_emi']:,.0f}"
+            interest_val = f"₹{calc['total_interest']:,.0f}"
             if is_malayalam:
-                resp = "ഞങ്ങളുടെ ഫിനാൻസ് കാൽക്കുലേറ്റർ പ്രകാരം 10 ലക്ഷം രൂപ ലോണിന് 9.5% പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം ₹21,002 രൂപ EMI വരും."
+                resp = f"ഇൻഡിക്കേറ്റീവ് കണക്കുകൂട്ടൽ പ്രകാരം ₹10,00,000 ലോണിന് 9.5% വാർഷിക പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം {emi_val} EMI വരും (ആകെ പലിശ {interest_val})."
             else:
-                resp = "Based on our reducing-balance EMI calculator, a ₹10,00,000 loan at 9.5% annual interest over 60 months comes to exactly ₹21,002 per month. Full breakdown is shown on your screen."
+                resp = f"Using our deterministic reducing-balance EMI engine, an indicative ₹10,00,000 loan at 9.5% p.a. over 60 months is {emi_val}/month (total interest {interest_val}). Select any vehicle in Finance & EMI for exact on-road figures."
             tool_trace = {
                 "tool_name": "calculate_emi",
                 "status": "success",
-                "input_parameters": {"loan_amount": 1000000, "interest_rate": 9.5, "tenure_months": 60},
-                "output_summary": "Monthly EMI: ₹21,002 | Total Interest: ₹2,60,119",
-                "latency_ms": round((time.time() - start_time) * 1000 + 9.5, 1)
+                "input_parameters": {"principal_inr": 1000000, "annual_interest_rate": 9.5, "tenure_months": 60},
+                "output_summary": f"Indicative EMI {emi_val}/month | Total Interest {interest_val}",
+                "latency_ms": round((time.time() - start_time) * 1000, 2),
             }
             return resp, [], tool_trace
 
-        # 6. General Greetings
-        if any(w in text for w in ["hello", "hi", "hey", "നമസ്കാരം", "ഹലോ", "start", "good"]):
+        # 2. Automotive Greetings
+        if any(w in text for w in ["hello", "hi", "hey", "നമസ്കാരം", "ഹലോ", "good morning", "good evening"]):
             catalog_summary = vehicle_knowledge.get_available_catalog_summary()
             if is_malayalam:
-                resp = f"നമസ്കാരം! ഞാൻ AWY, നിങ്ങളുടെ AI അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ ഇൻവെന്ററിയിലെ മോഡലുകൾ ({catalog_summary}) അല്ലെങ്കിൽ നിങ്ങളുടെ ദൈനംദിന ടാസ്കുകളിൽ എങ്ങനെയാണ് സഹായിക്കേണ്ടത്?"
+                resp = f"നമസ്കാരം! ഞാൻ AWY, നിങ്ങളുടെ ഓട്ടോമോട്ടീവ് അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ വെരിഫൈഡ് കാറ്റലോഗിലെ വാഹനങ്ങൾ ({catalog_summary}) തിരയാനോ താരതമ്യം ചെയ്യാനോ EMI കണക്കാക്കാനോ ടെസ്റ്റ് ഡ്രൈവ് ബുക്ക് ചെയ്യാനോ സഹായിക്കാം."
             else:
-                resp = f"Hello and welcome! I am AWY, your voice-first AI assistant. I can help you with verified vehicle specifications ({catalog_summary}), comparisons, web research, or scheduling. How can I help you today?"
-            tool_trace = {
-                "tool_name": "init_dialogue_state",
-                "status": "success",
-                "input_parameters": {"platform": "AWY", "state": "ready"},
-                "output_summary": "Dialogue state initialized across multi-agent supervisor",
-                "latency_ms": round((time.time() - start_time) * 1000 + 5.0, 1)
-            }
-            return resp, [], tool_trace
+                resp = f"Hello! I am AWY, your automotive consultant. I can help you discover verified vehicles ({catalog_summary}), compare models, calculate indicative on-road prices and EMI, or request a test drive. What kind of vehicle are you looking for?"
+            return resp, [], None
 
-        # 7. Default fallback
+        # 3. Default automotive scope guidance (refuses off-topic non-automotive tasks)
         if is_malayalam:
-            resp = "നിങ്ങളുടെ ചോദ്യം മനസ്സിലായി. ഞങ്ങളുടെ വെരിഫൈഡ് വാഹന ഇൻവെന്ററി വിവരങ്ങൾ, ആഴത്തിലുള്ള റിസർച്ച്, അല്ലെങ്കിൽ സങ്കീർണ്ണമായ പ്ലാനിംഗ് എന്നിവ ചെയ്യാൻ ഞാൻ തയ്യാറാണ്."
+            resp = "ഞാൻ AWY ഓട്ടോമോട്ടീവ് അസിസ്റ്റന്റാണ്. കാറുകളും ബൈക്കുകളും കണ്ടെത്താനും, സ്പെസിഫിക്കേഷനുകൾ താരതമ്യം ചെയ്യാനും, ഓൺ-റോഡ് വിലയും EMI-യും കണക്കാക്കാനും, ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥിക്കാനും എന്നോട് ചോദിക്കാം."
         else:
-            resp = "I understand your request. I can retrieve verified vehicle specifications and comparisons from our catalog, execute web research, synthesize documents, or generate execution plans. What would you like to explore?"
-        
-        tool_trace = {
-            "tool_name": "general_reasoning",
-            "status": "success",
-            "input_parameters": {"query": text},
-            "output_summary": "Reasoning synthesized with agent supervision",
-            "latency_ms": round((time.time() - start_time) * 1000 + 8.0, 1)
-        }
-        return resp, [], tool_trace
+            resp = "I am AWY, your automotive sales consultant. I can help you discover cars or motorcycles by budget and fuel type, compare verified specifications, calculate indicative on-road pricing and EMI, or submit a test-drive request."
+        return resp, [], None
 
     def _demo_vehicles(self) -> List[Dict[str, Any]]:
         """

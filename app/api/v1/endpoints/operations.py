@@ -1,15 +1,23 @@
+import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.graph import awy_orchestrator
 from app.core.staff import require_manager, require_staff
 from app.db.session import get_db
-from app.models.agent_ops import AgentRun, CustomerFeedback, EvaluationResult, ToolExecutionRecord
+from app.models.agent_ops import (
+    AgentRun,
+    AuditLog,
+    CustomerFeedback,
+    EvaluationResult,
+    ImprovementProposal,
+    ToolExecutionRecord,
+)
 from app.models.lead import Lead
 from app.models.operations import Appointment, FollowUpTask
 from app.models.staff import StaffCredential
@@ -339,5 +347,181 @@ async def get_dealership_overview(
             "appointments_count": apts_count,
             "pending_tasks_count": tasks_pending,
             "agent_runs_count": runs_count,
+        }
+    )
+
+
+class ProposalDecision(BaseModel):
+    decision: Literal["approved", "rejected", "rolled_back"]
+    notes: Optional[str] = Field(None, max_length=1000)
+
+
+@router.get("/proposals", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def list_improvement_proposals(
+    staff: StaffCredential = Depends(require_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(ImprovementProposal)
+            .where(ImprovementProposal.dealership_id == staff.dealership_id)
+            .order_by(ImprovementProposal.created_at.desc())
+        )
+    ).scalars().all()
+    return APIEnvelope[List[Dict[str, Any]]](
+        data=[
+            {
+                "id": str(p.id),
+                "proposal_type": p.proposal_type,
+                "title": p.title,
+                "rationale": p.rationale,
+                "target_component": p.target_component,
+                "proposed_diff": p.proposed_diff_json,
+                "status": p.status,
+                "reviewed_by": p.reviewed_by,
+                "review_notes": p.review_notes,
+                "created_at": p.created_at.isoformat(),
+                "reviewed_at": p.reviewed_at.isoformat() if p.reviewed_at else None,
+            }
+            for p in rows
+        ]
+    )
+
+
+@router.post("/proposals/generate", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def generate_improvement_proposals(
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Analyzes recorded negative customer feedback and failed tool runs to create
+    governed draft improvement proposals (never auto-promotes or edits code).
+    """
+    dealer = staff.dealership_id
+    neg_fb = (
+        await db.execute(
+            select(CustomerFeedback)
+            .where(
+                CustomerFeedback.dealership_id == dealer,
+                CustomerFeedback.rating == "negative",
+            )
+            .order_by(CustomerFeedback.created_at.desc())
+            .limit(10)
+        )
+    ).scalars().all()
+    failed_tools = (
+        await db.execute(
+            select(ToolExecutionRecord)
+            .where(
+                ToolExecutionRecord.dealership_id == dealer,
+                ToolExecutionRecord.status == "failed",
+            )
+            .order_by(ToolExecutionRecord.created_at.desc())
+            .limit(10)
+        )
+    ).scalars().all()
+    latest_eval = await db.scalar(
+        select(EvaluationResult).order_by(EvaluationResult.created_at.desc()).limit(1)
+    )
+
+    created: List[ImprovementProposal] = []
+    if neg_fb:
+        categories = sorted({f.category for f in neg_fb})
+        prop = ImprovementProposal(
+            dealership_id=dealer,
+            proposal_type="prompt_config",
+            title=f"Address {len(neg_fb)} negative customer feedback items ({', '.join(categories)})",
+            rationale="Derived from persisted negative customer feedback records; requires offline regression check and manager approval.",
+            target_component="supervisor_response_synthesis",
+            proposed_diff_json={
+                "sample_queries": [f.query[:120] for f in neg_fb[:3]],
+                "categories": categories,
+                "recommended_action": "Refine grounding clarification prompt and missing-attribute phrasing.",
+            },
+            baseline_eval_id=latest_eval.id if latest_eval else None,
+            status="draft",
+        )
+        db.add(prop)
+        created.append(prop)
+
+    if failed_tools:
+        tool_names = sorted({t.tool_name for t in failed_tools})
+        prop = ImprovementProposal(
+            dealership_id=dealer,
+            proposal_type="escalation_rule",
+            title=f"Handle tool execution failures in {', '.join(tool_names)}",
+            rationale=f"Observed {len(failed_tools)} failed tool executions in dealership logs.",
+            target_component="verification_handoff",
+            proposed_diff_json={
+                "failed_tools": tool_names,
+                "recommended_action": "Route failed tool recoveries directly to human staff handoff with clear status.",
+            },
+            baseline_eval_id=latest_eval.id if latest_eval else None,
+            status="draft",
+        )
+        db.add(prop)
+        created.append(prop)
+
+    if not created:
+        return APIEnvelope[List[Dict[str, Any]]](data=[])
+
+    await db.commit()
+    for p in created:
+        await db.refresh(p)
+    return APIEnvelope[List[Dict[str, Any]]](
+        data=[
+            {
+                "id": str(p.id),
+                "proposal_type": p.proposal_type,
+                "title": p.title,
+                "status": p.status,
+            }
+            for p in created
+        ]
+    )
+
+
+@router.post("/proposals/{proposal_id}/review", response_model=APIEnvelope[Dict[str, Any]])
+async def review_improvement_proposal(
+    proposal_id: str,
+    body: ProposalDecision,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        pid = uuid.UUID(proposal_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Proposal not found") from exc
+
+    prop = await db.scalar(
+        select(ImprovementProposal).where(
+            ImprovementProposal.id == pid,
+            ImprovementProposal.dealership_id == staff.dealership_id,
+        )
+    )
+    if prop is None:
+        raise HTTPException(status_code=404, detail="Proposal not found")
+
+    prop.status = body.decision
+    prop.reviewed_by = staff.staff_id
+    prop.review_notes = body.notes
+    prop.reviewed_at = datetime.now(timezone.utc)
+    db.add(
+        AuditLog(
+            dealership_id=staff.dealership_id,
+            actor_id=staff.staff_id,
+            actor_type="staff",
+            action=f"proposal.{body.decision}",
+            resource_type="improvement_proposal",
+            resource_id=str(prop.id),
+            details_json={"proposal_type": prop.proposal_type},
+        )
+    )
+    await db.commit()
+    return APIEnvelope[Dict[str, Any]](
+        data={
+            "id": str(prop.id),
+            "status": prop.status,
+            "reviewed_by": prop.reviewed_by,
         }
     )
