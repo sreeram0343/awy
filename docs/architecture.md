@@ -7,7 +7,9 @@ flowchart LR
     UI[Next.js dealership workspace] -->|HTTP and WebSocket| API[FastAPI v1]
     UI --> Browser[Browser speech and local UI state]
     API --> Catalog[Six vehicle demo catalog]
-    API --> CRM[Process-local leads and bookings]
+    API --> Staff[Database-backed staff credentials and dealership role]
+    Staff --> CRM[Process-local leads and booking requests]
+    Staff --> SQL
     API --> Voice[Session memory and intent rules]
     Voice -. optional .-> Gemini[Google GenAI]
     API --> Finance[Versioned finance rules and EMI]
@@ -19,7 +21,7 @@ flowchart LR
     BM --> SQL
 ```
 
-The search index and HTTP vehicle catalog have separate data sources. Voice recommendations use a third list. The browser finance calculator also maintains its own formulas. The following specification describes the intended supervisor, authorization and production integrations.
+The search index and HTTP vehicle catalog have separate data sources. Voice recommendations now read the HTTP catalog. The browser finance calculator also maintains its own formulas. The following specification describes the intended supervisor, authorization and production integrations.
 
 ## Voice-First Multi-Agent AI Platform for Automotive Sales and Customer Experience
 
