@@ -267,6 +267,16 @@ def test_emi_zero_interest_and_full_payment():
     assert res_full["monthly_emi"] == 0.0
 
 
+def test_tiny_positive_rate_and_early_payoff_rounding():
+    result = emi_engine.calculate_emi(
+        total_price=0.07, down_payment=0, tenure_months=12,
+        annual_interest_rate=1e-15, include_schedule=True,
+    )
+    schedule = result["amortization_schedule"]
+    assert all(row["principal"] >= 0 and row["opening_balance"] >= 0 for row in schedule)
+    assert round(sum(row["emi"] for row in schedule), 2) == 0.07
+
+
 # ==============================================================================
 # 5. UNIFIED ON-ROAD PRICE ENGINE TESTS
 # ==============================================================================
