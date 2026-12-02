@@ -22,8 +22,10 @@ export interface Vehicle {
   ground_clearance_mm?: number;
   boot_space_litres?: number;
   warranty_years?: number;
+  year?: number;
   key_features?: string[];
   verified_source?: string;
+  image_url?: string;
 }
 
 interface VehicleCardProps {
