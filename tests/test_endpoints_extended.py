@@ -4,38 +4,35 @@ from app.main import app
 
 
 @pytest.mark.asyncio
-async def test_list_vehicles_catalog():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.get("/api/v1/vehicles")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "data" in data
-        assert len(data["data"]) >= 5
-        # Verify first vehicle has verified specs
-        v1 = data["data"][0]
-        assert "make" in v1
-        assert "model" in v1
-        assert "ex_showroom_price" in v1
-        assert v1["ncap_rating"] is not None
+async def test_list_vehicles_catalog(client):
+    resp = await client.get("/api/v1/vehicles")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "data" in data
+    assert len(data["data"]) >= 5
+    # Verify first vehicle has verified specs
+    v1 = data["data"][0]
+    assert "make" in v1
+    assert "model" in v1
+    assert "ex_showroom_price" in v1
+    assert v1["ncap_rating"] is not None
 
 
 @pytest.mark.asyncio
-async def test_filter_vehicles_by_fuel():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.get("/api/v1/vehicles?fuel_type=Electric")
-        assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert len(data) >= 1
-        assert all(v["fuel_type"] == "Electric" for v in data)
+async def test_filter_vehicles_by_fuel(client):
+    resp = await client.get("/api/v1/vehicles?fuel_type=Electric")
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert len(data) >= 1
+    assert all(v["fuel_type"] == "Electric" for v in data)
 
 
 @pytest.mark.asyncio
-async def test_get_vehicle_by_id():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        resp = await ac.get("/api/v1/vehicles/11111111-1111-1111-1111-111111111111")
-        assert resp.status_code == 200
-        data = resp.json()["data"]
-        assert data["model"] == "Nexon"
+async def test_get_vehicle_by_id(client):
+    resp = await client.get("/api/v1/vehicles/11111111-1111-1111-1111-111111111111")
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert data["model"] == "Nexon"
 
 
 @pytest.mark.asyncio

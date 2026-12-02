@@ -1,7 +1,151 @@
 import re
 from typing import List, Dict, Any, Optional, Tuple
-from app.api.v1.endpoints.vehicles import VERIFIED_INVENTORY
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import logger
+from app.services.catalog_service import catalog_service
+
+# Immutable baseline catalog fallback for synchronous/offline unit contexts;
+# production queries synchronize directly from PostgreSQL via catalog_service.
+_BASELINE_CATALOG: List[Dict[str, Any]] = [
+    {
+        "id": "11111111-1111-1111-1111-111111111111",
+        "make": "Tata",
+        "model": "Nexon",
+        "variant": "Fearless Plus S",
+        "category": "SUV",
+        "body_type": "SUV",
+        "fuel_type": "Petrol",
+        "transmission": "7-Speed DCA",
+        "ex_showroom_price": 1349000.0,
+        "ncap_rating": 5,
+        "mileage_kpl": 17.44,
+        "ev_range_km": None,
+        "seating_capacity": 5,
+        "engine_capacity_cc": 1199,
+        "airbags_count": 6,
+        "ground_clearance_mm": 208,
+        "boot_space_litres": 382,
+        "warranty_years": 3,
+        "key_features": ["360 Degree Camera", "Ventilated Front Seats", "Voice-assisted Sunroof", "Wireless Android Auto / Apple CarPlay", "Air Purifier with AQI Display"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/tata_nexon.jpg",
+    },
+    {
+        "id": "22222222-2222-2222-2222-222222222222",
+        "make": "Hyundai",
+        "model": "Creta",
+        "variant": "SX (O) 1.5 Turbo",
+        "category": "SUV",
+        "body_type": "SUV",
+        "fuel_type": "Petrol",
+        "transmission": "7-Speed DCT",
+        "ex_showroom_price": 1999000.0,
+        "ncap_rating": 4,
+        "mileage_kpl": 18.4,
+        "ev_range_km": None,
+        "seating_capacity": 5,
+        "engine_capacity_cc": 1482,
+        "airbags_count": 6,
+        "ground_clearance_mm": 190,
+        "boot_space_litres": 433,
+        "warranty_years": 3,
+        "key_features": ["Level 2 ADAS (19 Features)", "Dual-zone Climate Control", "Bose Premium 8-Speaker Audio", "Panoramic Sunroof", "Blind View Monitor"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/hyundai_creta.jpg",
+    },
+    {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "make": "Tata",
+        "model": "Nexon EV",
+        "variant": "Empowered Plus Long Range",
+        "category": "SUV",
+        "body_type": "Electric SUV",
+        "fuel_type": "Electric",
+        "transmission": "Single-Speed Automatic",
+        "ex_showroom_price": 1699000.0,
+        "ncap_rating": 5,
+        "mileage_kpl": None,
+        "ev_range_km": 465.0,
+        "seating_capacity": 5,
+        "battery_capacity_kwh": 40.5,
+        "airbags_count": 6,
+        "ground_clearance_mm": 190,
+        "boot_space_litres": 350,
+        "warranty_years": 8,
+        "key_features": ["V2V & V2L Charging", "12.3-inch Cinematic Touchscreen", "Paddle Shifters for Multi-mode Regen", "Arcade.ev App Suite", "Fast DC Charging (10-80% in 56 min)"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/tata_nexon_ev.jpg",
+    },
+    {
+        "id": "44444444-4444-4444-4444-444444444444",
+        "make": "Mahindra",
+        "model": "XUV700",
+        "variant": "AX7 L AWD",
+        "category": "SUV",
+        "body_type": "7-Seater SUV",
+        "fuel_type": "Diesel",
+        "transmission": "6-Speed Automatic",
+        "ex_showroom_price": 2399000.0,
+        "ncap_rating": 5,
+        "mileage_kpl": 16.57,
+        "ev_range_km": None,
+        "seating_capacity": 7,
+        "engine_capacity_cc": 2198,
+        "airbags_count": 7,
+        "ground_clearance_mm": 200,
+        "boot_space_litres": 450,
+        "warranty_years": 3,
+        "key_features": ["Sony 3D 12-Speaker Sound", "Smart Door Handles", "Personalized Safety Alerts", "Custom Drive Modes (Zip, Zap, Zoom)", "Dual HD Super-screen Displays"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/tata_nexon.jpg",
+    },
+    {
+        "id": "55555555-5555-5555-5555-555555555555",
+        "make": "Maruti Suzuki",
+        "model": "Grand Vitara",
+        "variant": "Alpha Plus Strong Hybrid",
+        "category": "SUV",
+        "body_type": "Hybrid SUV",
+        "fuel_type": "Hybrid",
+        "transmission": "e-CVT",
+        "ex_showroom_price": 1993000.0,
+        "ncap_rating": 4,
+        "mileage_kpl": 27.97,
+        "ev_range_km": None,
+        "seating_capacity": 5,
+        "engine_capacity_cc": 1490,
+        "airbags_count": 6,
+        "ground_clearance_mm": 210,
+        "boot_space_litres": 373,
+        "warranty_years": 3,
+        "key_features": ["Strong Hybrid Self-charging", "Head-Up Display (HUD)", "Panoramic Sunroof", "EV Only Drive Mode", "Wireless Phone Charging"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/hyundai_creta.jpg",
+    },
+    {
+        "id": "66666666-6666-6666-6666-666666666666",
+        "make": "Tata",
+        "model": "Punch",
+        "variant": "Creative Flagship DT",
+        "category": "Compact SUV",
+        "body_type": "Compact SUV",
+        "fuel_type": "Petrol",
+        "transmission": "5-Speed AMT",
+        "ex_showroom_price": 980000.0,
+        "ncap_rating": 5,
+        "mileage_kpl": 18.82,
+        "ev_range_km": None,
+        "seating_capacity": 5,
+        "engine_capacity_cc": 1199,
+        "airbags_count": 2,
+        "ground_clearance_mm": 187,
+        "boot_space_litres": 366,
+        "warranty_years": 3,
+        "key_features": ["90-degree Door Opening", "5-Star Global NCAP", "Traction Pro Mode", "Harman Infotainment", "Dual Tone Roof"],
+        "verified_source": "Apex Motors Verified Catalog 2026",
+        "image_url": "/vehicles/tata_nexon.jpg",
+    },
+]
 
 KNOWN_EXTERNAL_BRANDS = [
     "bmw", "mercedes", "audi", "honda", "toyota", "kia", "volkswagen",
@@ -26,19 +170,26 @@ class VehicleKnowledgeEngine:
     """
 
     def __init__(self):
-        pass
+        self._catalog: List[Dict[str, Any]] = list(_BASELINE_CATALOG)
+
+    async def sync_from_db(self, db: AsyncSession, dealership_id: str = "apex-kerala-01") -> List[Dict[str, Any]]:
+        """Refreshes the in-process catalog snapshot from the authoritative SQL catalog."""
+        rows = await catalog_service.list_vehicles(db, dealership_id=dealership_id, limit=200)
+        if rows:
+            self._catalog = rows
+        return self._catalog
 
     def get_inventory(self) -> List[Dict[str, Any]]:
-        return VERIFIED_INVENTORY
+        return self._catalog
 
     def get_vehicle_by_id(self, vehicle_id: str) -> Optional[Dict[str, Any]]:
-        for v in VERIFIED_INVENTORY:
+        for v in self._catalog:
             if v.get("id") == vehicle_id:
                 return v
         return None
 
     def get_available_catalog_summary(self) -> str:
-        models = [f"{v['make']} {v['model']}" for v in VERIFIED_INVENTORY]
+        models = [f"{v['make']} {v['model']}" for v in self._catalog]
         # Deduplicate while preserving order
         seen = set()
         unique_models = []
@@ -54,12 +205,12 @@ class VehicleKnowledgeEngine:
 
         # Check for specific compound models first (e.g. Nexon EV)
         if "nexon ev" in text_lower or ("nexon" in text_lower and ("ev" in text_lower or "electric" in text_lower)):
-            v_ev = next((v for v in VERIFIED_INVENTORY if "nexon ev" in f"{v['make']} {v['model']}".lower()), None)
+            v_ev = next((v for v in self._catalog if "nexon ev" in f"{v['make']} {v['model']}".lower()), None)
             if v_ev and v_ev not in matched:
                 matched.append(v_ev)
 
         # Check other models in inventory
-        for v in VERIFIED_INVENTORY:
+        for v in self._catalog:
             model_lower = v["model"].lower()
             make_lower = v["make"].lower()
             full_name = f"{make_lower} {model_lower}"
@@ -92,7 +243,7 @@ class VehicleKnowledgeEngine:
             pattern = rf"\b{re.escape(brand)}\b"
             if re.search(pattern, text_lower):
                 # Ensure it's not a verified make
-                if not any(brand in v["make"].lower() for v in VERIFIED_INVENTORY):
+                if not any(brand in v["make"].lower() for v in self._catalog):
                     return brand.title()
 
         # Check external models
@@ -100,7 +251,7 @@ class VehicleKnowledgeEngine:
             pattern = rf"\b{re.escape(model)}\b"
             if re.search(pattern, text_lower):
                 # Ensure it's not a verified model in inventory
-                if not any(model in v["model"].lower() for v in VERIFIED_INVENTORY):
+                if not any(model in v["model"].lower() for v in self._catalog):
                     return model.title()
 
         return None
@@ -119,6 +270,7 @@ class VehicleKnowledgeEngine:
         lines = []
         for idx, v in enumerate(vehicles, 1):
             eff_text = f"{v.get('mileage_kpl')} km/l" if v.get("mileage_kpl") else f"{v.get('ev_range_km')} km single charge"
+            features_str = ", ".join(v.get("key_features") or []) or "Standard features"
             lines.append(
                 f"[RECORD {idx}]\n"
                 f"Make & Model: {v.get('make')} {v.get('model')} ({v.get('variant')})\n"
@@ -187,15 +339,15 @@ class VehicleKnowledgeEngine:
         # 4. Filter queries (e.g. "show me electric cars", "ev range", "7 seater")
         if not matched_vehicles:
             if "electric" in text_lower or "ev" in text_lower:
-                matched_vehicles = [v for v in VERIFIED_INVENTORY if v.get("fuel_type") == "Electric"]
+                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") in {"Electric", "EV"}]
             elif "hybrid" in text_lower:
-                matched_vehicles = [v for v in VERIFIED_INVENTORY if v.get("fuel_type") == "Hybrid"]
+                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") == "Hybrid"]
             elif "diesel" in text_lower:
-                matched_vehicles = [v for v in VERIFIED_INVENTORY if v.get("fuel_type") == "Diesel"]
+                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") == "Diesel"]
             elif "7 seater" in text_lower or "7-seater" in text_lower:
-                matched_vehicles = [v for v in VERIFIED_INVENTORY if v.get("seating_capacity") == 7]
+                matched_vehicles = [v for v in self._catalog if v.get("seating_capacity") == 7]
             elif "suv" in text_lower:
-                matched_vehicles = VERIFIED_INVENTORY[:3]
+                matched_vehicles = self._catalog[:3]
 
         if not matched_vehicles:
             # Query is not automotive or vehicle specific

@@ -1,102 +1,16 @@
-import uuid
-from datetime import datetime, timezone
-from typing import List, Optional, Dict, Any, Literal
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Any, Dict, List, Literal, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.staff import require_manager, require_staff
+from app.db.session import get_db
+from app.models.staff import StaffCredential
 from app.schemas.health import APIEnvelope
 from app.schemas.lead import LeadCreate, LeadResponse
-from app.core.logging import logger
-from app.core.staff import require_staff, require_manager
-from app.models.staff import StaffCredential
+from app.services.crm_service import crm_service
 
 router = APIRouter()
-
-# In-memory CRM Lead & Appointment Store (synced with DB when available)
-IN_MEMORY_LEADS: List[Dict[str, Any]] = [
-    {
-        "id": "a1b2c3d4-1111-4444-9999-000000000001",
-        "variant_id": "11111111-1111-1111-1111-111111111111",
-        "vehicle_name": "Tata Nexon Fearless Plus S",
-        "user_name": "Rahul Nambiar",
-        "user_email": "rahul.nambiar@example.com",
-        "user_phone": "+91 98471 23456",
-        "state_code": "KL",
-        "dealership_id": "apex-kerala-01",
-        "computed_on_road_price": 1587850.0,
-        "status": "test_drive_booked",
-        "consent_given": True,
-        "consent_timestamp": "2026-10-20T10:15:00Z",
-        "notes": "Interested in DCA automatic transmission. Prefers weekend morning slot.",
-        "created_at": "2026-10-20T10:15:00Z",
-        "updated_at": "2026-10-20T11:00:00Z"
-    },
-    {
-        "id": "a1b2c3d4-2222-4444-9999-000000000002",
-        "variant_id": "33333333-3333-3333-3333-333333333333",
-        "vehicle_name": "Tata Nexon EV Empowered Plus",
-        "user_name": "Ananya Menon",
-        "user_email": "ananya.menon@example.com",
-        "user_phone": "+91 94470 98765",
-        "state_code": "KL",
-        "dealership_id": "apex-kerala-01",
-        "computed_on_road_price": 1785400.0,
-        "status": "contacted",
-        "consent_given": True,
-        "consent_timestamp": "2026-10-20T14:30:00Z",
-        "notes": "Inquired about home EV charger installation and Kerala EV subsidy eligibility.",
-        "created_at": "2026-10-20T14:30:00Z",
-        "updated_at": "2026-10-20T15:10:00Z"
-    },
-    {
-        "id": "a1b2c3d4-3333-4444-9999-000000000003",
-        "variant_id": "22222222-2222-2222-2222-222222222222",
-        "vehicle_name": "Hyundai Creta SX (O) 1.5 Turbo",
-        "user_name": "Suresh Kumar",
-        "user_email": "suresh.k@example.com",
-        "user_phone": "+91 97455 11223",
-        "state_code": "KL",
-        "dealership_id": "apex-kerala-01",
-        "computed_on_road_price": 2335350.0,
-        "status": "new",
-        "consent_given": True,
-        "consent_timestamp": "2026-10-21T08:45:00Z",
-        "notes": "Calculated EMI for ₹15 Lakh loan over 5 years. Requested callback regarding trade-in.",
-        "created_at": "2026-10-21T08:45:00Z",
-        "updated_at": "2026-10-21T08:45:00Z"
-    }
-]
-
-IN_MEMORY_APPOINTMENTS: List[Dict[str, Any]] = [
-    {
-        "id": "apt-001",
-        "dealership_id": "apex-kerala-01",
-        "lead_id": "a1b2c3d4-1111-4444-9999-000000000001",
-        "customer_name": "Rahul Nambiar",
-        "phone": "+91 98471 23456",
-        "vehicle": "Tata Nexon Fearless Plus S",
-        "dealership": "Apex Motors Kochi Central",
-        "date": "2026-10-22",
-        "time_slot": "10:30 AM",
-        "status": "confirmed",
-        "sales_executive": "Jithin George",
-        "created_at": "2026-10-20T11:00:00Z"
-    },
-    {
-        "id": "apt-002",
-        "dealership_id": "apex-kerala-01",
-        "lead_id": "a1b2c3d4-2222-4444-9999-000000000002",
-        "customer_name": "Ananya Menon",
-        "phone": "+91 94470 98765",
-        "vehicle": "Tata Nexon EV Long Range",
-        "dealership": "Apex Motors Kochi Central",
-        "date": "2026-10-23",
-        "time_slot": "03:00 PM",
-        "status": "scheduled",
-        "sales_executive": "Priya Nair",
-        "created_at": "2026-10-20T15:10:00Z"
-    }
-]
 
 
 class AppointmentCreate(BaseModel):
@@ -105,9 +19,18 @@ class AppointmentCreate(BaseModel):
     customer_email: Optional[str] = None
     vehicle_model: str
     dealership_location: str = "Apex Motors Kochi Central"
+    dealership_id: str = "apex-kerala-01"
     preferred_date: str
     preferred_time_slot: str
     notes: Optional[str] = None
+    consent_given: bool = True
+
+
+class AppointmentStatusUpdate(BaseModel):
+    status: Literal["requested", "pending_confirmation", "confirmed", "completed", "cancelled", "rejected"]
+    notes: Optional[str] = Field(None, max_length=2000)
+    preferred_date: Optional[str] = None
+    preferred_time_slot: Optional[str] = None
 
 
 class LeadStatusUpdate(BaseModel):
@@ -126,54 +49,18 @@ async def staff_access(staff: StaffCredential = Depends(require_staff)):
 
 
 @router.post("/dispatch", response_model=APIEnvelope[LeadResponse])
-async def dispatch_lead(req: LeadCreate):
+async def dispatch_lead(
+    req: LeadCreate,
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    db: AsyncSession = Depends(get_db),
+):
     """
-    Dispatch qualified lead to dealer CRM with explicit PII consent validation.
+    Dispatch qualified lead to durable CRM storage with explicit PII consent validation.
     """
-    if not req.consent_given:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Lead dispatch requires explicit user consent (consent_given must be true)"
-        )
-
-    now = datetime.now(timezone.utc)
-    new_lead_id = uuid.uuid4()
-    
-    lead_entry = {
-        "id": str(new_lead_id),
-        "variant_id": str(req.variant_id),
-        "vehicle_name": "Customer Selected Vehicle",
-        "user_name": req.user_name,
-        "user_email": req.user_email,
-        "user_phone": req.user_phone,
-        "state_code": req.state_code,
-        "dealership_id": req.dealership_id,
-        "computed_on_road_price": req.computed_on_road_price,
-        "status": "sent",
-        "consent_given": True,
-        "consent_timestamp": now.isoformat(),
-        "created_at": now.isoformat(),
-        "updated_at": now.isoformat(),
-        "notes": f"Online inquiry via AWY Voice Agent for State {req.state_code}"
-    }
-
-    IN_MEMORY_LEADS.insert(0, lead_entry)
-
-    # Return valid LeadResponse
-    resp = LeadResponse(
-        id=new_lead_id,
-        variant_id=req.variant_id,
-        user_name=req.user_name,
-        user_email=req.user_email,
-        user_phone=req.user_phone,
-        state_code=req.state_code,
-        dealership_id=req.dealership_id,
-        computed_on_road_price=req.computed_on_road_price,
-        status="sent",
-        consent_given=True,
-        consent_timestamp=now,
-        created_at=now,
-        updated_at=now
+    resp = await crm_service.dispatch_lead(
+        db=db,
+        req=req,
+        idempotency_key=x_idempotency_key,
     )
     return APIEnvelope[LeadResponse](data=resp)
 
@@ -182,76 +69,175 @@ async def dispatch_lead(req: LeadCreate):
 async def list_leads(
     staff: StaffCredential = Depends(require_staff),
     status_filter: Optional[str] = Query(None, alias="status"),
-    search: Optional[str] = None
+    search: Optional[str] = None,
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
 ):
     """
-    List CRM leads for dealership operations dashboard.
+    List CRM leads scoped to the authenticated staff member's dealership.
     """
-    results = [lead for lead in IN_MEMORY_LEADS if lead["dealership_id"] == staff.dealership_id]
-    if status_filter:
-        results = [l for l in results if l["status"] == status_filter]
-    if search:
-        s_lower = search.lower()
-        results = [
-            l for l in results
-            if s_lower in l["user_name"].lower()
-            or s_lower in l["user_phone"].lower()
-            or s_lower in l.get("vehicle_name", "").lower()
-        ]
+    results = await crm_service.list_leads(
+        db=db,
+        dealership_id=staff.dealership_id,
+        status_filter=status_filter,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
     return APIEnvelope[List[Dict[str, Any]]](data=results)
 
 
 @router.patch("/{lead_id}/status", response_model=APIEnvelope[Dict[str, Any]])
-async def update_lead_status(lead_id: str, update: LeadStatusUpdate, staff: StaffCredential = Depends(require_manager)):
+async def update_lead_status(
+    lead_id: str,
+    update: LeadStatusUpdate,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
     """
-    Update lead status and executive notes in dealership pipeline.
+    Update lead status and executive notes with validated state transitions.
     """
-    for l in IN_MEMORY_LEADS:
-        if l["id"] == lead_id and l["dealership_id"] == staff.dealership_id:
-            l["status"] = update.status
-            if update.notes:
-                l["notes"] = update.notes
-            l["updated_at"] = datetime.now(timezone.utc).isoformat()
-            logger.info("crm.lead.updated staff=%s dealership=%s lead=%s", staff.staff_id, staff.dealership_id, lead_id)
-            return APIEnvelope[Dict[str, Any]](data=l)
+    updated = await crm_service.update_lead_status(
+        db=db,
+        lead_id=lead_id,
+        dealership_id=staff.dealership_id,
+        new_status=update.status,
+        notes=update.notes,
+        staff_id=staff.staff_id,
+    )
+    return APIEnvelope[Dict[str, Any]](data=updated)
 
-    raise HTTPException(status_code=404, detail="Lead not found")
+
+@router.get("/appointments/availability", response_model=APIEnvelope[Dict[str, Any]])
+async def check_appointment_availability(
+    vehicle_model: str,
+    preferred_date: str,
+    preferred_time_slot: str,
+    dealership_id: str = "apex-kerala-01",
+    dealership_location: str = "Apex Motors Kochi Central",
+    db: AsyncSession = Depends(get_db),
+):
+    """Check whether a specific test-drive slot is open."""
+    available = await crm_service.check_slot_availability(
+        db=db,
+        dealership_id=dealership_id,
+        dealership_location=dealership_location,
+        preferred_date=preferred_date,
+        preferred_time_slot=preferred_time_slot,
+        vehicle_label=vehicle_model,
+    )
+    return APIEnvelope[Dict[str, Any]](
+        data={
+            "available": available,
+            "dealership_id": dealership_id,
+            "dealership_location": dealership_location,
+            "preferred_date": preferred_date,
+            "preferred_time_slot": preferred_time_slot,
+            "vehicle_model": vehicle_model,
+        }
+    )
+
+
+@router.post("/appointments/request", response_model=APIEnvelope[Dict[str, Any]])
+async def request_appointment_customer(
+    apt: AppointmentCreate,
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Customer-initiated test-drive request (requires explicit consent; never auto-confirms).
+    """
+    if not apt.consent_given:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Test drive request requires explicit customer consent.",
+        )
+    created = await crm_service.create_appointment(
+        db=db,
+        dealership_id=apt.dealership_id,
+        customer_name=apt.customer_name,
+        customer_phone=apt.customer_phone,
+        customer_email=apt.customer_email,
+        vehicle_model=apt.vehicle_model,
+        dealership_location=apt.dealership_location,
+        preferred_date=apt.preferred_date,
+        preferred_time_slot=apt.preferred_time_slot,
+        notes=apt.notes,
+        actor_id=apt.customer_phone,
+        actor_type="customer",
+        idempotency_key=x_idempotency_key,
+    )
+    return APIEnvelope[Dict[str, Any]](data=created)
 
 
 @router.post("/appointments", response_model=APIEnvelope[Dict[str, Any]])
-async def create_appointment(apt: AppointmentCreate, staff: StaffCredential = Depends(require_manager)):
+async def create_appointment(
+    apt: AppointmentCreate,
+    staff: StaffCredential = Depends(require_manager),
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    db: AsyncSession = Depends(get_db),
+):
     """
-    Schedule a test drive appointment.
+    Schedule a test drive appointment (manager-authenticated endpoint).
     """
-    apt_id = f"apt-{uuid.uuid4()}"
-    now = datetime.now(timezone.utc).isoformat()
-
-    appointment_entry = {
-        "id": apt_id,
-        "dealership_id": staff.dealership_id,
-        "customer_name": apt.customer_name,
-        "phone": apt.customer_phone,
-        "email": apt.customer_email,
-        "vehicle": apt.vehicle_model,
-        "dealership": apt.dealership_location,
-        "date": apt.preferred_date,
-        "time_slot": apt.preferred_time_slot,
-        "status": "requested",
-        "notes": apt.notes or "Scheduled via AWY Digital Concierge",
-        "sales_executive": None,
-        "created_at": now
-    }
-
-    IN_MEMORY_APPOINTMENTS.insert(0, appointment_entry)
-    logger.info("crm.appointment.requested staff=%s dealership=%s", staff.staff_id, staff.dealership_id)
-    return APIEnvelope[Dict[str, Any]](data=appointment_entry)
+    created = await crm_service.create_appointment(
+        db=db,
+        dealership_id=staff.dealership_id,
+        customer_name=apt.customer_name,
+        customer_phone=apt.customer_phone,
+        customer_email=apt.customer_email,
+        vehicle_model=apt.vehicle_model,
+        dealership_location=apt.dealership_location,
+        preferred_date=apt.preferred_date,
+        preferred_time_slot=apt.preferred_time_slot,
+        notes=apt.notes,
+        actor_id=staff.staff_id,
+        actor_type="staff",
+        idempotency_key=x_idempotency_key,
+    )
+    return APIEnvelope[Dict[str, Any]](data=created)
 
 
 @router.get("/appointments", response_model=APIEnvelope[List[Dict[str, Any]]])
-async def list_appointments(staff: StaffCredential = Depends(require_staff)):
+async def list_appointments(
+    staff: StaffCredential = Depends(require_staff),
+    status_filter: Optional[str] = Query(None, alias="status"),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+):
     """
-    List all test drive appointments for dealership calendar.
+    List test drive appointments scoped to the authenticated staff member's dealership.
     """
-    return APIEnvelope[List[Dict[str, Any]]](data=[
-        apt for apt in IN_MEMORY_APPOINTMENTS if apt["dealership_id"] == staff.dealership_id
-    ])
+    rows = await crm_service.list_appointments(
+        db=db,
+        dealership_id=staff.dealership_id,
+        status_filter=status_filter,
+        limit=limit,
+        offset=offset,
+    )
+    return APIEnvelope[List[Dict[str, Any]]](data=rows)
+
+
+@router.patch("/appointments/{appointment_id}/status", response_model=APIEnvelope[Dict[str, Any]])
+async def update_appointment_status(
+    appointment_id: str,
+    update: AppointmentStatusUpdate,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Transition appointment state (requested -> pending_confirmation -> confirmed -> completed, or cancel/reject).
+    """
+    updated = await crm_service.transition_appointment(
+        db=db,
+        appointment_id=appointment_id,
+        dealership_id=staff.dealership_id,
+        target_status=update.status,
+        staff_id=staff.staff_id,
+        notes=update.notes,
+        new_date=update.preferred_date,
+        new_time_slot=update.preferred_time_slot,
+    )
+    return APIEnvelope[Dict[str, Any]](data=updated)
