@@ -1,12 +1,14 @@
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
 from app.schemas.health import APIEnvelope
 from app.schemas.lead import LeadCreate, LeadResponse
 from app.core.logging import logger
+from app.core.staff import require_staff, require_manager
+from app.models.staff import StaffCredential
 
 router = APIRouter()
 
@@ -68,6 +70,7 @@ IN_MEMORY_LEADS: List[Dict[str, Any]] = [
 IN_MEMORY_APPOINTMENTS: List[Dict[str, Any]] = [
     {
         "id": "apt-001",
+        "dealership_id": "apex-kerala-01",
         "lead_id": "a1b2c3d4-1111-4444-9999-000000000001",
         "customer_name": "Rahul Nambiar",
         "phone": "+91 98471 23456",
@@ -81,6 +84,7 @@ IN_MEMORY_APPOINTMENTS: List[Dict[str, Any]] = [
     },
     {
         "id": "apt-002",
+        "dealership_id": "apex-kerala-01",
         "lead_id": "a1b2c3d4-2222-4444-9999-000000000002",
         "customer_name": "Ananya Menon",
         "phone": "+91 94470 98765",
@@ -107,8 +111,18 @@ class AppointmentCreate(BaseModel):
 
 
 class LeadStatusUpdate(BaseModel):
-    status: str
-    notes: Optional[str] = None
+    status: Literal["new", "sent", "contacted", "test_drive_booked", "won", "lost"]
+    notes: Optional[str] = Field(None, max_length=2000)
+
+
+class StaffAccess(BaseModel):
+    dealership_id: str
+    role: Literal["viewer", "manager"]
+
+
+@router.get("/access", response_model=APIEnvelope[StaffAccess])
+async def staff_access(staff: StaffCredential = Depends(require_staff)):
+    return APIEnvelope(data=StaffAccess(dealership_id=staff.dealership_id, role=staff.role))
 
 
 @router.post("/dispatch", response_model=APIEnvelope[LeadResponse])
@@ -166,13 +180,14 @@ async def dispatch_lead(req: LeadCreate):
 
 @router.get("", response_model=APIEnvelope[List[Dict[str, Any]]])
 async def list_leads(
+    staff: StaffCredential = Depends(require_staff),
     status_filter: Optional[str] = Query(None, alias="status"),
     search: Optional[str] = None
 ):
     """
     List CRM leads for dealership operations dashboard.
     """
-    results = IN_MEMORY_LEADS
+    results = [lead for lead in IN_MEMORY_LEADS if lead["dealership_id"] == staff.dealership_id]
     if status_filter:
         results = [l for l in results if l["status"] == status_filter]
     if search:
@@ -187,31 +202,33 @@ async def list_leads(
 
 
 @router.patch("/{lead_id}/status", response_model=APIEnvelope[Dict[str, Any]])
-async def update_lead_status(lead_id: str, update: LeadStatusUpdate):
+async def update_lead_status(lead_id: str, update: LeadStatusUpdate, staff: StaffCredential = Depends(require_manager)):
     """
     Update lead status and executive notes in dealership pipeline.
     """
     for l in IN_MEMORY_LEADS:
-        if l["id"] == lead_id:
+        if l["id"] == lead_id and l["dealership_id"] == staff.dealership_id:
             l["status"] = update.status
             if update.notes:
                 l["notes"] = update.notes
             l["updated_at"] = datetime.now(timezone.utc).isoformat()
+            logger.info("crm.lead.updated staff=%s dealership=%s lead=%s", staff.staff_id, staff.dealership_id, lead_id)
             return APIEnvelope[Dict[str, Any]](data=l)
 
     raise HTTPException(status_code=404, detail="Lead not found")
 
 
 @router.post("/appointments", response_model=APIEnvelope[Dict[str, Any]])
-async def create_appointment(apt: AppointmentCreate):
+async def create_appointment(apt: AppointmentCreate, staff: StaffCredential = Depends(require_manager)):
     """
     Schedule a test drive appointment.
     """
-    apt_id = f"apt-{str(uuid.uuid4())[:8]}"
+    apt_id = f"apt-{uuid.uuid4()}"
     now = datetime.now(timezone.utc).isoformat()
 
     appointment_entry = {
         "id": apt_id,
+        "dealership_id": staff.dealership_id,
         "customer_name": apt.customer_name,
         "phone": apt.customer_phone,
         "email": apt.customer_email,
@@ -219,19 +236,22 @@ async def create_appointment(apt: AppointmentCreate):
         "dealership": apt.dealership_location,
         "date": apt.preferred_date,
         "time_slot": apt.preferred_time_slot,
-        "status": "confirmed",
+        "status": "requested",
         "notes": apt.notes or "Scheduled via AWY Digital Concierge",
-        "sales_executive": "Jithin George",
+        "sales_executive": None,
         "created_at": now
     }
 
     IN_MEMORY_APPOINTMENTS.insert(0, appointment_entry)
+    logger.info("crm.appointment.requested staff=%s dealership=%s", staff.staff_id, staff.dealership_id)
     return APIEnvelope[Dict[str, Any]](data=appointment_entry)
 
 
 @router.get("/appointments", response_model=APIEnvelope[List[Dict[str, Any]]])
-async def list_appointments():
+async def list_appointments(staff: StaffCredential = Depends(require_staff)):
     """
     List all test drive appointments for dealership calendar.
     """
-    return APIEnvelope[List[Dict[str, Any]]](data=IN_MEMORY_APPOINTMENTS)
+    return APIEnvelope[List[Dict[str, Any]]](data=[
+        apt for apt in IN_MEMORY_APPOINTMENTS if apt["dealership_id"] == staff.dealership_id
+    ])
