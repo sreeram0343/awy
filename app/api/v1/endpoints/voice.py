@@ -1,6 +1,7 @@
 import json
 import base64
 import asyncio
+from typing import Optional, Dict, Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException, status
 from app.schemas.health import APIEnvelope
 from app.schemas.voice import (
@@ -9,9 +10,13 @@ from app.schemas.voice import (
     VoiceTextRequest,
     VoiceTextResponse,
     FeedbackCreate,
-    ToolExecutionTrace
+    ToolExecutionTrace,
+    ElevenLabsTTSRequest,
+    ElevenLabsTTSResponse,
+    ElevenLabsSessionResponse
 )
 from app.services.voice_service import voice_service
+from app.services.elevenlabs_service import elevenlabs_service
 from app.core.logging import logger
 
 router = APIRouter()
@@ -39,17 +44,18 @@ async def create_voice_session(payload: VoiceSessionCreate):
 @router.post("/text", response_model=APIEnvelope[VoiceTextResponse])
 async def text_query_fallback(payload: VoiceTextRequest):
     """
-    Typed fallback endpoint that returns answer, vehicle recommendations, tool traces, and audio synthesis.
+    Typed endpoint that processes query with verified vehicle intelligence,
+    multi-turn memory tracking, tool traces, and adaptive speech audio synthesis.
     """
     response_text, recommended_vehicles, tool_trace, memory = await voice_service.process_user_intent(
         text=payload.text,
         language=payload.language,
         session_id=payload.session_id
     )
-    
-    # Synthesize audio for the response
-    wav_bytes = voice_service.generate_speech_wav(response_text)
-    audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+
+    # Synthesize audio (ElevenLabs if configured, or 16kHz WAV cadence audio)
+    audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
 
     tool_exec_obj = None
     if tool_trace:
@@ -67,6 +73,65 @@ async def text_query_fallback(payload: VoiceTextRequest):
         session_memory=memory
     )
     return APIEnvelope[VoiceTextResponse](data=res)
+
+
+@router.get("/elevenlabs/config", response_model=APIEnvelope[ElevenLabsSessionResponse])
+async def get_elevenlabs_config():
+    """
+    Returns ElevenLabs agent connectivity and voice configuration status without exposing private keys.
+    """
+    status_info = elevenlabs_service.get_status()
+    resp = ElevenLabsSessionResponse(
+        status=status_info["status"],
+        has_api_key=status_info["has_api_key"],
+        voice_id=status_info["voice_id"],
+        agent_id=status_info["agent_id"],
+        model_id=status_info["model_id"],
+        signed_url=None,
+        message="ElevenLabs ready" if status_info["has_api_key"] else "API key not configured; using native voice engine"
+    )
+    return APIEnvelope[ElevenLabsSessionResponse](data=resp)
+
+
+@router.post("/elevenlabs/session", response_model=APIEnvelope[ElevenLabsSessionResponse])
+async def create_elevenlabs_session(agent_id: Optional[str] = None):
+    """
+    Brokers an ephemeral signed URL for the ElevenLabs Conversational AI Agent
+    so frontend clients can establish secure WebRTC/WebSocket streams without client key exposure.
+    """
+    status_info = elevenlabs_service.get_status()
+    signed_url, err = await elevenlabs_service.get_signed_conversation_url(agent_id=agent_id)
+
+    resp = ElevenLabsSessionResponse(
+        status="connected" if signed_url else ("unconfigured" if not status_info["has_api_key"] else "agent_unavailable"),
+        has_api_key=status_info["has_api_key"],
+        voice_id=status_info["voice_id"],
+        agent_id=agent_id or status_info["agent_id"],
+        model_id=status_info["model_id"],
+        signed_url=signed_url,
+        message=err or "Signed conversation session URL created successfully"
+    )
+    return APIEnvelope[ElevenLabsSessionResponse](data=resp)
+
+
+@router.post("/elevenlabs/tts", response_model=APIEnvelope[ElevenLabsTTSResponse])
+async def synthesize_elevenlabs_tts(payload: ElevenLabsTTSRequest):
+    """
+    Explicit ElevenLabs Text-to-Speech synthesis endpoint with safe fallback.
+    """
+    audio_bytes, mime, provider, latency = await voice_service.synthesize_speech(
+        text=payload.text,
+        voice_id=payload.voice_id
+    )
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
+
+    res = ElevenLabsTTSResponse(
+        audio_base64=audio_b64,
+        content_type=mime,
+        provider=provider,
+        latency_ms=latency
+    )
+    return APIEnvelope[ElevenLabsTTSResponse](data=res)
 
 
 @router.post("/feedback", response_model=APIEnvelope[dict])
@@ -100,6 +165,7 @@ async def run_benchmark_evaluation():
 async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     """
     Bidirectional streaming WebSocket for real-time audio input, speech output, and state synchronization.
+    Supports interruption, live transcription, grounded vehicle intelligence, and adaptive speech audio.
     """
     await websocket.accept()
     session = voice_service.get_session(session_id)
@@ -133,7 +199,7 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                     "type": "state_change",
                     "state": "interrupted"
                 })
-                await asyncio.sleep(0.1)
+                await asyncio.sleep(0.08)
                 session.state = "listening"
                 await websocket.send_json({
                     "type": "state_change",
@@ -193,13 +259,15 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                         "vehicles": vehicles
                     })
 
-                # Stream synthesized audio chunks
-                wav_bytes = voice_service.generate_speech_wav(response_text)
-                audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+                # Synthesize and stream speech audio
+                audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
+                audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
 
                 await websocket.send_json({
                     "type": "audio_chunk",
                     "data": audio_b64,
+                    "mime_type": mime,
+                    "provider": provider,
                     "sample_rate": 16000
                 })
 
@@ -260,12 +328,14 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                             "vehicles": vehicles
                         })
 
-                    wav_bytes = voice_service.generate_speech_wav(response_text)
-                    audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
+                    audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
+                    audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
 
                     await websocket.send_json({
                         "type": "audio_chunk",
-                        "data": audio_b64
+                        "data": audio_b64,
+                        "mime_type": mime,
+                        "provider": provider
                     })
 
                     session.state = "listening"

@@ -52,3 +52,27 @@ class FeedbackCreate(BaseModel):
     category: Optional[str] = "accuracy"
     notes: Optional[str] = None
     language: str = "en"
+
+
+class ElevenLabsTTSRequest(BaseModel):
+    text: str = Field(..., description="Text string to synthesize into speech")
+    voice_id: Optional[str] = Field(None, description="Optional custom ElevenLabs Voice ID")
+    model_id: Optional[str] = Field(None, description="Optional custom ElevenLabs Model ID")
+
+
+class ElevenLabsTTSResponse(BaseModel):
+    audio_base64: str
+    content_type: str = "audio/mpeg"
+    provider: str = "elevenlabs"
+    latency_ms: float = 0.0
+
+
+class ElevenLabsSessionResponse(BaseModel):
+    status: str
+    has_api_key: bool
+    voice_id: str
+    agent_id: Optional[str] = None
+    model_id: str
+    signed_url: Optional[str] = None
+    message: Optional[str] = None
+
