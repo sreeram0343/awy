@@ -1,47 +1,39 @@
 # AWY — Product Specification
 
 **Product Name:** AWY — Agent With You  
-**Tagline:** *Your Automotive Journey, Simplified.*  
-**Primary Domain:** Voice-first agentic automotive sales, buyer intelligence, and dealership operations platform for Indian car and motorcycle dealerships.  
+**Category:** Self-Improving Agentic AI Platform for Automotive Customer Advocacy  
+**Tagline:** *With you, beyond the purchase.*  
+**Primary Domain:** Indian automotive dealerships supporting cars and motorcycles across the complete buyer-to-ownership lifecycle.  
 **Supported Languages:** English (`en`) and Malayalam (`ml`).
 
 ---
 
 ## 1. Product Scope and Boundaries
 
-AWY is exclusively an automotive platform. Non-automotive features (general productivity tools, code assistants, generic research bots, personal email/calendar/Slack/Notion integrations, fabricated analytics, and simulated customer notifications) are outside product scope and removed.
+AWY is exclusively an automotive customer advocacy and dealership operations platform. Generic personal assistants, research bots, coding assistants, unrelated workspace tools (GitHub/Notion/Slack/personal email), fake metrics, fake testimonials, and simulated notifications are excluded.
 
-### Core Capabilities
+### Full Customer Lifecycle Capabilities
 
-1. **Automotive Vehicle Discovery & Comparison**
-   - Hybrid retrieval combining FastEmbed dense embeddings (`BAAI/bge-small-en-v1.5`), BM25 sparse keyword search, Reciprocal Rank Fusion (RRF), and SQL hard-constraint filters (`category`, `fuel_type`, `transmission`, budget ceiling).
-   - Seeded pilot catalog of 20 Indian market vehicles spanning SUVs, hatchbacks, sedans, electric vehicles, and motorcycles.
-   - Side-by-side comparison across ex-showroom pricing, safety ratings, mileage/EV range, dimensions, and verified technical specs.
-
-2. **Deterministic On-Road Pricing & EMI Engine**
-   - State-aware RTO road tax calculation (`KL`, `KA`, `TN`, `MH`, `DL`), IRDAI-structured third-party/own-damage insurance estimation, FASTag & registration charges, and reducing-balance loan amortization executed on the FastAPI backend (`POST /api/v1/calculate/on-road-price`, `POST /api/v1/calculate/emi`).
-
-3. **Unified Voice + Text Automotive Assistant**
-   - Bilingual text and voice sessions (`/api/v1/voice/sessions`, `POST /api/v1/voice/text`, `WS /api/v1/voice/stream/{session_id}`) routed through a stateful 8-node LangGraph supervisor (`awy_orchestrator`) with SQL checkpointing and explicit lifecycle states (`Ready`, `Connecting`, `Listening`, `Processing`, `Searching vehicles`, `Calculating`, `Awaiting confirmation`, `Speaking`, `Interrupted`, `Error`).
-   - ElevenLabs TTS brokering when `ELEVENLABS_API_KEY` is configured, or browser `SpeechSynthesis` / text fallback when external voice credentials are absent (never fake tone audio).
-
-4. **Consent-Governed Customer Memory**
-   - Explicit opt-in consent (`persistent_memory`) required before storing long-term buyer preferences (`GET/POST/PUT/DELETE /api/v1/memory/*`), supporting DPDP-aligned preference viewing, editing, export, consent withdrawal, and deletion.
-
-5. **Dealership CRM, Appointments & Operations**
-   - Buyer test drive submissions enter `requested` / `pending_confirmation` status via `POST /api/v1/leads/appointments/request` with database-backed concurrent slot guards.
-   - Authenticated dealership staff (`viewer`, `manager`) triage leads (`GET/PATCH /api/v1/leads*`), manage vehicle inventory (`POST/PUT/DELETE /api/v1/vehicles*`), confirm/complete/cancel appointments, process internal follow-up tasks (`GET/POST /api/v1/operations/tasks*`), and execute real LangGraph evaluations (`POST /api/v1/operations/evaluate`, `GET /api/v1/operations/evaluation`).
-
-6. **Governed Improvement Loop**
-   - Persistent `CustomerFeedback`, `AgentRun`, `ToolExecutionRecord`, `EvaluationResult`, and `ImprovementProposal` models (`alembic` revision `0004_improvement_proposals`).
-   - Staff managers generate draft proposals from persisted negative feedback or failed tool runs (`POST /api/v1/operations/proposals/generate`) and explicitly `approved`, `rejected`, or `rolled_back` (`POST /api/v1/operations/proposals/{id}/review`). No unreviewed prompt/code self-modification occurs automatically.
+1. **Customer Advocacy & Vehicle Discovery**
+   - Hybrid retrieval combining FastEmbed (`BAAI/bge-small-en-v1.5`), BM25, Reciprocal Rank Fusion (RRF), and SQL hard filters over 20 seeded Indian cars and motorcycles.
+   - Daily-commute & lifestyle evaluation (`customer_advocacy`, `daily_km` cost-suitability hints, pros/cons, and commercial neutrality disclosure).
+2. **Comparison & Deterministic Finance**
+   - Side-by-side verified specification comparison (`Compare`) and backend-computed Kerala/Karnataka/Tamil Nadu/Maharashtra/Delhi on-road price, insurance, and EMI schedules (`POST /api/v1/calculate/on-road-price`, `POST /api/v1/calculate/emi`).
+3. **Consented Leads & Test-Drive Coordination**
+   - Explicit customer consent checks (`POST /api/v1/leads/dispatch`, `POST /api/v1/leads/appointments/request`) entering `requested` / `pending_confirmation` status without auto-confirming showroom slots.
+4. **Post-Purchase Ownership, Service & Warranty (`My Vehicles` & `Ownership Support`)**
+   - `OwnedVehicle` profiles linked to verified customers (`POST /api/v1/ownership/vehicles`), odometer updates, manufacturer-grounded maintenance interval schedules (`GET /api/v1/ownership/service-schedule`), warranty coverage & exclusions (`GET /api/v1/ownership/warranty`), recall attribution, and safety-critical symptom escalation.
+   - Workshop service appointment requests (`POST /api/v1/ownership/service-appointments/request`) with slot collision prevention and staff confirmation workflows.
+5. **Complaint Resolution & Self-Improving Governance**
+   - Persistent `CustomerComplaint` tracking (`POST /api/v1/complaints`, staff transitions `PATCH /api/v1/complaints/{id}/status`) coupled with internal `FollowUpTask` escalation.
+   - Measured `CustomerFeedback`, `AgentRun` traces, 6-scenario multilingual LangGraph regression evaluations (`POST /api/v1/operations/evaluate`), and human-reviewed `ImprovementProposal` governance (`0004_improvement_proposals`).
 
 ---
 
-## 2. Three-Experience Frontend Architecture
+## 2. Application Architecture
 
-| Route | Experience | Purpose |
+| Route | Experience | Navigation Items |
 | --- | --- | --- |
-| `/` | Public Website | Explains AWY buyer workflows, voice discovery, dealership operations, and privacy principles with primary CTAs (`Explore Vehicles`, `Talk to AWY`, `For Dealerships`, `Sign In`) and zero fabricated metrics/testimonials. |
-| `/assistant` | Customer Application | Focused buyer workspace (`AI Assistant`, `Explore Vehicles`, `Compare`, `Finance & EMI`, `Test Drives`, `Saved Vehicles`, `History`, `Settings`). Excludes CRM, staff inventory editing, agent management, and operations telemetry. |
-| `/staff` | Dealership Staff Portal | Expiring bearer-token authenticated portal (`Overview`, `Customers & Leads`, `Vehicle Inventory`, `Appointments`, `Follow-ups`, `Agent Intelligence`, `Analytics`, `Administration`). |
+| `/` | Public Website | Customer workflows, bilingual advocacy overview, dealership operations, DPDP privacy principles |
+| `/assistant` | Customer Workspace | `AI Assistant`, `Explore Vehicles`, `Compare`, `Finance & EMI`, `Test Drives`, `My Vehicles`, `Ownership Support`, `History`, `Preferences & Privacy` |
+| `/staff` | Dealership Workspace | `Overview`, `Customers`, `Leads`, `Inventory`, `Appointments`, `Service Requests`, `Customer Complaints`, `Follow-ups`, `Customer Intelligence`, `Agent Evaluation`, `Analytics`, `Administration` |

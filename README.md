@@ -1,8 +1,10 @@
 # AWY — Agent With You
 
-AWY is a voice-first automotive AI and dealership operations platform for Indian car and motorcycle dealerships, supporting English and Malayalam buyer interactions across three dedicated frontend experiences (`/` Public Website, `/assistant` Customer App, and `/staff` Dealership Operations Portal).
+*With you, beyond the purchase.*
 
-See the [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), and [Verified Project Status](docs/PROJECT_STATUS.md).
+AWY is a voice-first, self-improving agentic AI platform for automotive customer advocacy and dealership operations across Indian car and motorcycle dealerships (English & Malayalam), supporting pre-purchase discovery, verified comparisons, deterministic financing, test drives, post-purchase vehicle ownership, maintenance & warranty guidance, and complaint resolution across three web routes (`/` Public Website, `/assistant` Customer Workspace, and `/staff` Dealership Operations Portal).
+
+See the [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), [Agent Architecture](docs/AGENT_ARCHITECTURE.md), [Database Schema](docs/DATABASE_SCHEMA.md), [Security Controls](docs/SECURITY.md), [Testing Guide](docs/TESTING.md), and [Verified Project Status](docs/PROJECT_STATUS.md).
 
 ---
 
