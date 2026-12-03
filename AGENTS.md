@@ -1,17 +1,34 @@
-# AWY repository identity
+# AWY Repository Identity & Workflow
 
-AWY belongs exclusively to `sreeram0343/awy`. The only authorized Git destination is `https://github.com/sreeram0343/awy.git`. The default branch is `main`.
+AWY belongs exclusively to `sreeram0343/awy`.
+The only authorized Git remote is `https://github.com/sreeram0343/awy.git`, and the default branch is `main`.
 
-Before editing or committing, inspect the working directory, branch, repository root, and every resolved fetch and push URL for origin. Before **every** push, repeat these checks:
+## Mandatory Development & Git Rules
+
+- Always work within `sreeram0343/awy`.
+- Preserve existing project functionality and commit authorship; never force-push or rewrite published history.
+- Create meaningful, logically grouped commits after completing development tasks using short, descriptive commit messages (preferably under 50 characters).
+- Run relevant backend (`pytest tests -q`, `alembic upgrade head`) and frontend (`npm run lint`, `npx tsc --noEmit`, `npm run build`) checks before pushing.
+- Automatically push verified changes to `main` when authorized (`git push origin main`).
+- Never commit API keys, bearer credentials, customer PII, or `.env` files.
+- Never push to an incorrect repository.
+- Verify every push before and after running `git push`.
+- Maintain accurate development documentation across `README.md` and `docs/`.
+
+## Pre-Push Verification Checklist
+
+Before every push, inspect the workspace and remote destination:
 
 ```sh
 git rev-parse --show-toplevel
-git remote get-url --all origin
-git remote get-url --push --all origin
+git remote get-url origin
+git remote get-url --push origin
+git branch --show-current
 git status
-git diff --stat origin/main...HEAD
 ```
 
-Both URL lists must contain exactly the authorized HTTPS URL. Abort on any identity mismatch. Never push AWY code to another repository, create a replacement repository, force-push, overwrite existing history, or expose credentials or secrets. Work on a dedicated branch and obtain approval before merging into main.
+Enable the tracked destination guard in each clone:
 
-Enable the tracked destination guard in each new clone with `git config --local core.hooksPath .githooks`. Preserve any existing custom hooks when configuring other worktrees.
+```sh
+git config --local core.hooksPath .githooks
+```
