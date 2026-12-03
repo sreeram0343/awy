@@ -67,6 +67,18 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: CheckIcon,
     },
     {
+      label: "When should I service my vehicle?",
+      desc: "Ownership Support • Verified service schedule & warranty",
+      prompt: "When should I service my vehicle?",
+      icon: CarIcon,
+    },
+    {
+      label: "Help me resolve a service complaint",
+      desc: "Customer Resolution • Persistent complaint & staff escalation",
+      tab: "ownership_support" as NavTab,
+      icon: CheckIcon,
+    },
+    {
       label: "Manage preferences & privacy",
       desc: "Consent controls, saved preferences, and memory deletion",
       tab: "settings" as NavTab,

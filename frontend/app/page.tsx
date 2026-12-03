@@ -22,9 +22,9 @@ export default function HomePage() {
       icon: CheckIcon,
     },
     {
-      title: "Test Drive Coordination",
+      title: "Test Drives & Ownership Support",
       description:
-        "Check available dealership time slots and submit consented test drive requests for staff review and confirmation.",
+        "Coordinate consented test drives, track vehicle service intervals and warranties, request service slots, and resolve dealership complaints.",
       icon: VoiceIcon,
     },
   ];
@@ -111,17 +111,18 @@ export default function HomePage() {
           <div className="lg:col-span-7">
             <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1 text-xs font-medium text-slate-600">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-              Voice-First Automotive AI • English &amp; മലയാളം
+              Automotive Customer Advocacy • English &amp; മലയാളം
             </p>
 
             <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
-              Your Automotive Journey, Simplified.
+              With you, beyond the purchase.
             </h1>
 
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
-              AWY (Agent With You) helps buyers discover suitable cars and motorcycles, compare
-              verified specifications, calculate state-wise on-road prices and EMIs, and request
-              dealership test drives through natural voice and text conversations.
+              AWY (Agent With You) advocates for buyers and owners across the full automotive
+              lifecycle: personalized vehicle discovery, verified comparisons, state-wise EMI
+              planning, test drives, scheduled maintenance guidance, warranty clarity, and
+              dealership resolution.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center gap-3">

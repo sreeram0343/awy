@@ -73,12 +73,13 @@ interface SpeechRecognitionLike {
 }
 
 const SUGGESTED_QUERIES = [
-  "Find automatic cars under ₹15 lakh.",
-  "Compare two vehicles.",
-  "Find a motorcycle for daily commuting.",
+  "Find the right car for me.",
+  "Compare these two motorcycles.",
   "Calculate my monthly EMI.",
-  "Find suitable electric vehicles.",
   "Arrange a test drive.",
+  "When should I service my vehicle?",
+  "Explain my warranty coverage.",
+  "Help me resolve a service complaint.",
 ];
 
 export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
@@ -216,6 +217,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       }
 
       try {
+        const linkedCustomerId =
+          typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
         const res = await fetch(`${API_V1_BASE}/voice/text`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -223,6 +226,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             session_id: sessionId,
             text: trimmed,
             language,
+            customer_id: linkedCustomerId || null,
           }),
         });
         if (!res.ok) {
@@ -409,12 +413,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {language === "ml" ? "AWY-യുമായി ശരിയായ വാഹനം കണ്ടെത്തൂ." : "Find the right vehicle with AWY."}
+            {language === "ml"
+              ? "ഇന്ന് നിങ്ങളുടെ വാഹന യാത്രയിൽ AWY എങ്ങനെ സഹായിക്കാം?"
+              : "How can AWY help with your automotive journey today?"}
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
             {language === "ml"
-              ? "നിങ്ങളുടെ ആവശ്യങ്ങൾ പറയൂ, വാഹനങ്ങൾ താരതമ്യം ചെയ്യൂ, ഫിനാൻസ് മനസ്സിലാക്കൂ, ടെസ്റ്റ് ഡ്രൈവ് ബുക്ക് ചെയ്യൂ."
-              : "Tell AWY what you need, compare vehicles, understand financing, and arrange your next test drive."}
+              ? "വാഹന തിരയൽ, താരതമ്യം, EMI, ടെസ്റ്റ് ഡ്രൈവ്, സർവീസ് ഷെഡ്യൂൾ, വാറന്റി, പരാതി പരിഹാരം എന്നിവയ്ക്കായി ചോദിക്കൂ."
+              : "With you, beyond the purchase — vehicle advocacy, verified comparisons, finance, service schedules, warranty, and support."}
           </p>
         </div>
 

@@ -13,6 +13,7 @@ import {
   SettingsIcon,
   HelpIcon,
   CheckIcon,
+  ShieldIcon,
 } from "./AwyIcons";
 
 export type NavTab =
@@ -21,7 +22,8 @@ export type NavTab =
   | "compare"
   | "finance"
   | "test_drives"
-  | "saved"
+  | "my_vehicles"
+  | "ownership_support"
   | "history"
   | "settings"
   | "help";
@@ -29,7 +31,7 @@ export type NavTab =
 interface SidebarProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
-  savedCount?: number;
+  ownedCount?: number;
   compareCount?: number;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -38,7 +40,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
-  savedCount = 0,
+  ownedCount = 0,
   compareCount = 0,
   mobileOpen = false,
   onCloseMobile,
@@ -49,12 +51,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: "compare" as NavTab, label: "Compare", icon: CompareIcon, badge: compareCount || undefined },
     { id: "finance" as NavTab, label: "Finance & EMI", icon: DocumentIcon },
     { id: "test_drives" as NavTab, label: "Test Drives", icon: CheckIcon },
-    { id: "saved" as NavTab, label: "Saved Vehicles", icon: HeartIcon, badge: savedCount || undefined },
+    { id: "my_vehicles" as NavTab, label: "My Vehicles", icon: HeartIcon, badge: ownedCount || undefined },
+    { id: "ownership_support" as NavTab, label: "Ownership Support", icon: ShieldIcon },
     { id: "history" as NavTab, label: "History", icon: ClockIcon },
   ];
 
   const bottomNavItems = [
-    { id: "settings" as NavTab, label: "Settings & Privacy", icon: SettingsIcon },
+    { id: "settings" as NavTab, label: "Preferences & Privacy", icon: SettingsIcon },
     { id: "help" as NavTab, label: "Help", icon: HelpIcon },
   ];
 
@@ -88,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div>
               <span className="text-base font-bold tracking-tight text-slate-900">AWY</span>
               <p className="text-[11px] font-medium text-slate-500 -mt-0.5">
-                Your Automotive Journey
+                With you, beyond the purchase.
               </p>
             </div>
           </Link>

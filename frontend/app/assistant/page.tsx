@@ -11,7 +11,9 @@ import { VehicleComparisonView } from "../../components/VehicleComparisonView";
 import { FinanceCalculator } from "../../components/FinanceCalculator";
 import { CustomerTestDrivesView } from "../../components/CustomerTestDrivesView";
 import { CustomerPrivacyView } from "../../components/CustomerPrivacyView";
-import { Vehicle, VehicleCard } from "../../components/VehicleCard";
+import { MyVehiclesView } from "../../components/MyVehiclesView";
+import { OwnershipSupportView } from "../../components/OwnershipSupportView";
+import { Vehicle } from "../../components/VehicleCard";
 import { VehicleDetailsModal } from "../../components/VehicleDetailsModal";
 import { TestDriveModal } from "../../components/TestDriveModal";
 import { CommandPalette } from "../../components/CommandPalette";
@@ -24,7 +26,8 @@ const VALID_TABS: NavTab[] = [
   "compare",
   "finance",
   "test_drives",
-  "saved",
+  "my_vehicles",
+  "ownership_support",
   "history",
   "settings",
 ];
@@ -185,14 +188,12 @@ function AssistantWorkspace() {
     setActiveTab("assistant");
   }, []);
 
-  const savedVehiclesList = vehicles.filter((v) => savedIds.includes(v.id));
-
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSelectTab}
-        savedCount={savedIds.length}
+        ownedCount={savedIds.length}
         compareCount={comparingVehicles.length}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -283,69 +284,15 @@ function AssistantWorkspace() {
               <CustomerTestDrivesView vehicles={vehicles} language={language} />
             )}
 
-            {activeTab === "saved" && (
-              <div className="space-y-6 pb-8">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                  <div>
-                    <h2 className="text-xl font-semibold text-slate-900">Saved Vehicles</h2>
-                    <p className="text-sm text-slate-500">
-                      Shortlisted cars and motorcycles saved in your browser for quick comparison.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("vehicles")}
-                    className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Browse Catalog
-                  </button>
-                </div>
-
-                {savedVehiclesList.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center">
-                    <p className="text-sm font-medium text-slate-700">No vehicles saved yet.</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Save any car or motorcycle from Explore Vehicles or AI Assistant results.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("vehicles")}
-                      className="mt-4 rounded-xl bg-slate-900 px-4 py-2 text-xs font-medium text-white hover:bg-slate-800"
-                    >
-                      Explore Vehicles
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {savedVehiclesList.map((v) => (
-                      <div key={v.id} className="space-y-2">
-                        <VehicleCard
-                          vehicle={v}
-                          language={language}
-                          isComparing={comparingVehicles.some((c) => c.id === v.id)}
-                          onToggleCompare={handleToggleCompare}
-                          onAction={(action, veh) => {
-                            if (action === "details") setDetailsVehicle(veh);
-                            if (action === "test_drive") setTestDriveVehicle(veh);
-                            if (action === "finance") {
-                              setFinanceVehicle(veh);
-                              setActiveTab("finance");
-                            }
-                          }}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleToggleFavourite(v)}
-                          className="w-full rounded-xl border border-slate-200 bg-white py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                        >
-                          Remove from Saved
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {activeTab === "my_vehicles" && (
+              <MyVehiclesView
+                language={language}
+                onAskAI={handleAskAI}
+                onOpenOwnershipSupport={() => setActiveTab("ownership_support")}
+              />
             )}
+
+            {activeTab === "ownership_support" && <OwnershipSupportView />}
 
             {activeTab === "history" && (
               <div className="space-y-6 pb-8">
