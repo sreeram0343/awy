@@ -91,8 +91,8 @@ async def test_evaluation_runner_feedback_and_observability(client):
     )
     assert ev.status_code == 200
     ev_data = ev.json()["data"]
-    assert ev_data["total_cases"] == 4
-    assert ev_data["passed_cases"] == 4
+    assert ev_data["total_cases"] == 6
+    assert ev_data["passed_cases"] == 6
 
     summary = await client.get("/api/v1/operations/evaluation")
     assert summary.status_code == 200

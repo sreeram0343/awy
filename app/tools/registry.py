@@ -17,28 +17,34 @@ from app.services.crm_service import crm_service
 from app.services.financial.emi_engine import emi_engine
 from app.services.financial.on_road_price_engine import on_road_price_engine
 from app.services.memory_service import memory_service
+from app.services.ownership_service import ownership_service
 from app.tools.schemas import (
     CancelTestDriveInput,
     CompareVehiclesInput,
+    CreateComplaintInput,
     CustomerPreferencesReadInput,
     CustomerPreferencesUpdateInput,
     DealershipInventoryInput,
     EMIToolInput,
     FinanceEstimateInput,
     FollowUpTaskInput,
+    GetComplaintStatusInput,
     GetVehicleDetailsInput,
     HumanHandoffInput,
     LeadStatusInput,
     LeadWriteInput,
     OnRoadPriceToolInput,
     RecordFeedbackInput,
+    RequestServiceAppointmentInput,
     RequestTestDriveInput,
     RescheduleTestDriveInput,
     SearchVehiclesInput,
+    ServiceScheduleInput,
     TestDriveAvailabilityInput,
     ToolMetadata,
     ToolResult,
     VehicleAvailabilityInput,
+    WarrantyInfoInput,
 )
 
 _INJECTION_PATTERNS = [
@@ -548,6 +554,91 @@ async def _h_record_customer_feedback(db: AsyncSession, args: RecordFeedbackInpu
     return {"feedback_id": str(fb.id), "rating": fb.rating}
 
 
+async def _h_get_vehicle_service_schedule(db: AsyncSession, args: ServiceScheduleInput, _ctx: ExecutionContext) -> Dict[str, Any]:
+    return await ownership_service.get_service_schedule(
+        db=db,
+        dealership_id=args.dealership_id,
+        customer_id=args.customer_id,
+        vehicle_label=args.vehicle_label,
+        category=args.category,
+        fuel_type=args.fuel_type,
+        odometer_km=args.odometer_km,
+    )
+
+
+async def _h_get_warranty_information(db: AsyncSession, args: WarrantyInfoInput, _ctx: ExecutionContext) -> Dict[str, Any]:
+    return await ownership_service.get_warranty_information(
+        db=db,
+        dealership_id=args.dealership_id,
+        customer_id=args.customer_id,
+        vehicle_label=args.vehicle_label,
+        category=args.category,
+        fuel_type=args.fuel_type,
+    )
+
+
+async def _h_request_service_appointment(db: AsyncSession, args: RequestServiceAppointmentInput, ctx: ExecutionContext) -> Dict[str, Any]:
+    if not (args.consent_given and ctx.consent_granted):
+        raise ValueError("Explicit customer consent is required to request a service appointment.")
+    apt = await ownership_service.request_service_appointment(
+        db=db,
+        dealership_id=args.dealership_id,
+        customer_name=args.customer_name,
+        customer_phone=args.customer_phone,
+        customer_email=args.customer_email,
+        customer_id=args.customer_id,
+        owned_vehicle_id=args.owned_vehicle_id,
+        vehicle_label=args.vehicle_label,
+        dealership_location=args.dealership_location,
+        service_type=args.service_type,
+        reported_issue=args.reported_issue,
+        odometer_km=args.odometer_km,
+        preferred_date=args.preferred_date,
+        preferred_time_slot=args.preferred_time_slot,
+        consent_given=True,
+        idempotency_key=args.idempotency_key,
+    )
+    return {"service_appointment": apt}
+
+
+async def _h_create_customer_complaint(db: AsyncSession, args: CreateComplaintInput, _ctx: ExecutionContext) -> Dict[str, Any]:
+    complaint = await ownership_service.create_complaint(
+        db=db,
+        dealership_id=args.dealership_id,
+        customer_name=args.customer_name,
+        customer_phone=args.customer_phone,
+        customer_email=args.customer_email,
+        customer_id=args.customer_id,
+        owned_vehicle_id=args.owned_vehicle_id,
+        vehicle_label=args.vehicle_label,
+        category=args.category,
+        severity=args.severity,
+        title=args.title,
+        description=args.description,
+        idempotency_key=args.idempotency_key,
+    )
+    return {"complaint": complaint}
+
+
+async def _h_get_complaint_status(db: AsyncSession, args: GetComplaintStatusInput, _ctx: ExecutionContext) -> Dict[str, Any]:
+    if args.complaint_id:
+        c = await ownership_service.get_complaint(
+            db=db,
+            complaint_id=args.complaint_id,
+            dealership_id=args.dealership_id,
+        )
+        return {"complaints": [c]}
+    if args.customer_id or args.customer_phone:
+        rows = await ownership_service.list_complaints(
+            db=db,
+            dealership_id=args.dealership_id,
+            customer_id=args.customer_id,
+            customer_phone=args.customer_phone,
+        )
+        return {"complaints": rows}
+    return {"complaints": []}
+
+
 def build_default_registry() -> ToolRegistry:
     reg = ToolRegistry()
     specs = [
@@ -555,6 +646,7 @@ def build_default_registry() -> ToolRegistry:
         (ToolMetadata(name="get_vehicle_details", description="Retrieve full specs for a vehicle/variant", required_permission="public", access_mode="read", max_retries=1), GetVehicleDetailsInput, _h_get_vehicle_details),
         (ToolMetadata(name="compare_vehicles", description="Compare two or more vehicles side-by-side", required_permission="public", access_mode="read", max_retries=1), CompareVehiclesInput, _h_compare_vehicles),
         (ToolMetadata(name="get_dealership_inventory", description="Inspect dealership-scoped stock and catalog", required_permission="public", access_mode="read", max_retries=1), DealershipInventoryInput, _h_get_dealership_inventory),
+        (ToolMetadata(name="check_inventory", description="Check dealership-scoped stock and catalog availability", required_permission="public", access_mode="read", max_retries=1), DealershipInventoryInput, _h_get_dealership_inventory),
         (ToolMetadata(name="get_vehicle_availability", description="Check stock status for a vehicle variant", required_permission="public", access_mode="read", max_retries=1), VehicleAvailabilityInput, _h_get_vehicle_availability),
         (ToolMetadata(name="calculate_on_road_price", description="Deterministic state-wise on-road price breakdown", required_permission="public", access_mode="read"), OnRoadPriceToolInput, _h_calc_on_road_price),
         (ToolMetadata(name="calculate_emi", description="Deterministic reducing-balance EMI calculation", required_permission="public", access_mode="read"), EMIToolInput, _h_calc_emi),
@@ -562,11 +654,17 @@ def build_default_registry() -> ToolRegistry:
         (ToolMetadata(name="get_customer_preferences", description="Read consent-governed semantic customer memory", required_permission="customer_consent", access_mode="read"), CustomerPreferencesReadInput, _h_get_customer_preferences),
         (ToolMetadata(name="update_customer_preferences", description="Persist consent-governed semantic preference", required_permission="customer_consent", access_mode="write"), CustomerPreferencesUpdateInput, _h_update_customer_preferences),
         (ToolMetadata(name="create_or_update_lead", description="Persist consented qualified sales lead", required_permission="customer_consent", access_mode="write", requires_idempotency=True), LeadWriteInput, _h_create_or_update_lead),
+        (ToolMetadata(name="create_lead", description="Create consented qualified customer lead", required_permission="customer_consent", access_mode="write", requires_idempotency=True), LeadWriteInput, _h_create_or_update_lead),
         (ToolMetadata(name="get_lead_status", description="Read dealership-scoped CRM leads", required_permission="staff_viewer", access_mode="read"), LeadStatusInput, _h_get_lead_status),
         (ToolMetadata(name="check_test_drive_availability", description="Verify open test-drive appointment slot", required_permission="public", access_mode="read"), TestDriveAvailabilityInput, _h_check_test_drive_availability),
         (ToolMetadata(name="request_test_drive", description="Submit consented test-drive reservation request", required_permission="customer_consent", access_mode="write", requires_idempotency=True), RequestTestDriveInput, _h_request_test_drive),
         (ToolMetadata(name="cancel_test_drive", description="Cancel an existing test-drive appointment", required_permission="staff_manager", access_mode="write"), CancelTestDriveInput, _h_cancel_test_drive),
         (ToolMetadata(name="reschedule_test_drive", description="Reschedule an existing test-drive appointment", required_permission="staff_manager", access_mode="write"), RescheduleTestDriveInput, _h_reschedule_test_drive),
+        (ToolMetadata(name="get_vehicle_service_schedule", description="Retrieve verified manufacturer maintenance interval & next service due", required_permission="public", access_mode="read"), ServiceScheduleInput, _h_get_vehicle_service_schedule),
+        (ToolMetadata(name="get_warranty_information", description="Retrieve verified vehicle warranty coverage and exclusions", required_permission="public", access_mode="read"), WarrantyInfoInput, _h_get_warranty_information),
+        (ToolMetadata(name="request_service_appointment", description="Submit consented workshop service appointment request", required_permission="customer_consent", access_mode="write", requires_idempotency=True), RequestServiceAppointmentInput, _h_request_service_appointment),
+        (ToolMetadata(name="create_customer_complaint", description="Create persistent complaint record and escalate to staff", required_permission="public", access_mode="write", requires_idempotency=True), CreateComplaintInput, _h_create_customer_complaint),
+        (ToolMetadata(name="get_complaint_status", description="Retrieve customer complaint status and resolution updates", required_permission="public", access_mode="read"), GetComplaintStatusInput, _h_get_complaint_status),
         (ToolMetadata(name="request_human_handoff", description="Escalate conversation to authorized dealership staff", required_permission="public", access_mode="write"), HumanHandoffInput, _h_request_human_handoff),
         (ToolMetadata(name="create_follow_up_task", description="Queue durable dealership follow-up task", required_permission="staff_manager", access_mode="write", requires_approval=True, requires_idempotency=True), FollowUpTaskInput, _h_create_follow_up_task),
         (ToolMetadata(name="record_customer_feedback", description="Persist customer feedback linked to agent run", required_permission="public", access_mode="write"), RecordFeedbackInput, _h_record_customer_feedback),

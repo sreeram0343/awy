@@ -24,6 +24,11 @@ from app.models.agent_ops import (
     AuditLog,
     ImprovementProposal,
 )
+from app.models.ownership import (
+    OwnedVehicle,
+    ServiceAppointment,
+    CustomerComplaint,
+)
 
 __all__ = [
     "Base",
@@ -53,4 +58,7 @@ __all__ = [
     "EvaluationResult",
     "AuditLog",
     "ImprovementProposal",
+    "OwnedVehicle",
+    "ServiceAppointment",
+    "CustomerComplaint",
 ]

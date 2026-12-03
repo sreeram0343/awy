@@ -181,6 +181,71 @@ class RecordFeedbackInput(BaseModel):
     language: str = "en"
 
 
+class ServiceScheduleInput(BaseModel):
+    dealership_id: str = "apex-kerala-01"
+    customer_id: Optional[str] = None
+    vehicle_label: Optional[str] = None
+    category: str = "4W"
+    fuel_type: str = "Petrol"
+    odometer_km: Optional[int] = Field(None, ge=0, le=2000000)
+
+
+class WarrantyInfoInput(BaseModel):
+    dealership_id: str = "apex-kerala-01"
+    customer_id: Optional[str] = None
+    vehicle_label: Optional[str] = None
+    category: str = "4W"
+    fuel_type: str = "Petrol"
+
+
+class RequestServiceAppointmentInput(BaseModel):
+    dealership_id: str = "apex-kerala-01"
+    customer_name: str = Field(min_length=2, max_length=120)
+    customer_phone: str = Field(min_length=10, max_length=25)
+    customer_email: Optional[str] = None
+    customer_id: Optional[str] = None
+    owned_vehicle_id: Optional[str] = None
+    vehicle_label: str = Field(min_length=2, max_length=160)
+    dealership_location: str = "Apex Motors Kochi Service Center"
+    service_type: Literal["routine_service", "warranty_claim", "repair", "recall_inspection", "diagnostic"] = "routine_service"
+    reported_issue: Optional[str] = None
+    odometer_km: Optional[int] = None
+    preferred_date: str
+    preferred_time_slot: str
+    consent_given: bool
+    idempotency_key: Optional[str] = None
+
+
+class CreateComplaintInput(BaseModel):
+    dealership_id: str = "apex-kerala-01"
+    customer_name: str = Field(min_length=2, max_length=120)
+    customer_phone: str = Field(min_length=10, max_length=25)
+    customer_email: Optional[str] = None
+    customer_id: Optional[str] = None
+    owned_vehicle_id: Optional[str] = None
+    vehicle_label: Optional[str] = None
+    category: Literal[
+        "service_quality",
+        "warranty_dispute",
+        "billing",
+        "delivery_delay",
+        "vehicle_defect",
+        "staff_behavior",
+        "other",
+    ] = "service_quality"
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+    title: str = Field(min_length=4, max_length=200)
+    description: str = Field(min_length=8, max_length=3000)
+    idempotency_key: Optional[str] = None
+
+
+class GetComplaintStatusInput(BaseModel):
+    dealership_id: str = "apex-kerala-01"
+    complaint_id: Optional[str] = None
+    customer_id: Optional[str] = None
+    customer_phone: Optional[str] = None
+
+
 class ToolResult(BaseModel):
     tool_name: str
     status: Literal["success", "failed", "denied", "awaiting_approval"]

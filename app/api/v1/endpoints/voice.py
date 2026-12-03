@@ -33,18 +33,27 @@ async def _run_automotive_turn(
     language: str,
     session_id: str,
     db: Optional[AsyncSession] = None,
+    customer_id: Optional[str] = None,
+    consent_given: bool = False,
 ):
     """
-    Executes an automotive turn using grounded VehicleKnowledge + LangGraph orchestrator.
-    Uses SQL-backed LangGraph execution for discovery, finance, test-drive, and handoff intents.
+    Executes an automotive turn using grounded VehicleKnowledge + 10-node LangGraph orchestrator.
+    Uses SQL-backed LangGraph execution for discovery, advocacy, finance, appointments,
+    ownership support, complaints, and human handoff, while delegating fine-grained
+    spec attribute / pronoun Q&A and unsupported model refusal to grounded VehicleKnowledge.
     """
     t_low = text.lower()
     is_orchestrated = any(
         k in t_low
         for k in [
             "under", "below", "budget", "automatic", "emi", "loan", "down payment",
-            "test drive", "appointment", "human", "advisor", "staff", "manager",
-            "താഴെ", "ഓട്ടോമാറ്റിക്", "ഇഎംഐ", "ലോൺ", "ടെസ്റ്റ് ഡ്രൈവ്",
+            "test drive", "service appointment", "book service", "schedule service",
+            "appointment", "human", "advisor", "staff", "manager",
+            "should i buy", "worth it", "pros and cons", "every day", "daily",
+            "service due", "next service", "when should i service", "service my vehicle",
+            "warranty", "recall", "complaint", "poor service", "poor dealership",
+            "bad service", "brake fail", "airbag warning",
+            "താഴെ", "ഓട്ടോമാറ്റിക്", "ഇഎംഐ", "ലോൺ", "ടെസ്റ്റ് ഡ്രൈവ്", "സർവീസ്", "വാറന്റി", "പരാതി",
         ]
     )
 
@@ -57,6 +66,8 @@ async def _run_automotive_turn(
                     conversation_id=session_id,
                     user_input=text,
                     language=language,
+                    customer_id=customer_id,
+                    consent_given=consent_given,
                 )
                 first_tool = lg_res["tool_results"][0] if lg_res.get("tool_results") else None
                 tool_trace = (
@@ -123,6 +134,8 @@ async def text_query_fallback(
         language=payload.language,
         session_id=payload.session_id,
         db=db,
+        customer_id=payload.customer_id,
+        consent_given=payload.consent_given,
     )
 
     # Synthesize speech audio via configured TTS provider (or None when unconfigured)

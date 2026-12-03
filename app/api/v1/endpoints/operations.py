@@ -18,8 +18,10 @@ from app.models.agent_ops import (
     ImprovementProposal,
     ToolExecutionRecord,
 )
+from app.models.customer import Customer
 from app.models.lead import Lead
 from app.models.operations import Appointment, FollowUpTask
+from app.models.ownership import CustomerComplaint, OwnedVehicle, ServiceAppointment
 from app.models.staff import StaffCredential
 from app.schemas.health import APIEnvelope
 from app.schemas.voice import FeedbackCreate
@@ -145,8 +147,10 @@ async def get_real_evaluation_metrics(
             "recent_feedback": [
                 {
                     "id": str(f.id),
+                    "query": f.query,
                     "rating": f.rating,
                     "category": f.category,
+                    "notes": f.notes,
                     "language": f.language,
                     "created_at": f.created_at.isoformat(),
                 }
@@ -188,6 +192,18 @@ async def run_real_agent_evaluation(
             "input": "I want to talk to a human dealership manager",
             "language": "en",
             "expected_intent": "human_handoff",
+        },
+        {
+            "id": "EV-05",
+            "input": "When is my next service due?",
+            "language": "en",
+            "expected_intent": "ownership_support",
+        },
+        {
+            "id": "EV-06",
+            "input": "Help me resolve a service complaint about poor dealership service",
+            "language": "en",
+            "expected_intent": "customer_resolution",
         },
     ]
 
@@ -339,12 +355,33 @@ async def get_dealership_overview(
     runs_count = (
         await db.scalar(select(func.count(AgentRun.id)).where(AgentRun.dealership_id == dealer))
     ) or 0
+    customers_count = (
+        await db.scalar(select(func.count(Customer.id)).where(Customer.dealership_id == dealer))
+    ) or 0
+    owned_vehicles_count = (
+        await db.scalar(select(func.count(OwnedVehicle.id)).where(OwnedVehicle.dealership_id == dealer))
+    ) or 0
+    service_apts_count = (
+        await db.scalar(select(func.count(ServiceAppointment.id)).where(ServiceAppointment.dealership_id == dealer))
+    ) or 0
+    open_complaints_count = (
+        await db.scalar(
+            select(func.count(CustomerComplaint.id)).where(
+                CustomerComplaint.dealership_id == dealer,
+                CustomerComplaint.status.in_(["open", "acknowledged", "investigating", "escalated"]),
+            )
+        )
+    ) or 0
 
     return APIEnvelope[Dict[str, Any]](
         data={
             "dealership_id": dealer,
+            "customers_count": customers_count,
+            "owned_vehicles_count": owned_vehicles_count,
             "leads_count": leads_count,
             "appointments_count": apts_count,
+            "service_appointments_count": service_apts_count,
+            "open_complaints_count": open_complaints_count,
             "pending_tasks_count": tasks_pending,
             "agent_runs_count": runs_count,
         }

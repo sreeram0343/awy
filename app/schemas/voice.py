@@ -22,6 +22,8 @@ class VoiceTextRequest(BaseModel):
     session_id: str
     text: str
     language: Literal["en", "ml"] = "en"
+    customer_id: Optional[str] = None
+    consent_given: bool = False
 
 
 class ToolExecutionTrace(BaseModel):
