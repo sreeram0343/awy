@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     # AI and Voice Configuration
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     DEFAULT_LANGUAGE: str = "en"
     VOICE_SAMPLE_RATE: int = 16000
 

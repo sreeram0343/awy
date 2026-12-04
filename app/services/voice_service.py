@@ -268,7 +268,7 @@ class VoiceService:
                     "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
                     "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
                     "3. If the user asks about a vehicle or feature NOT in the verified inventory, explicitly state: 'We do not currently have [vehicle] in our verified inventory. Our verified catalog currently covers: " + catalog_summary + ".'\n"
-                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences).\n\n"
+                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences). When comparing vehicles side by side, begin with 'Comparing <Vehicle A> and <Vehicle B>:'.\n\n"
                     f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
                 )
 
@@ -290,7 +290,7 @@ class VoiceService:
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_prompt,
                         temperature=0.2,
-                        max_output_tokens=300,
+                        max_output_tokens=800,
                     )
                 )
                 if response and response.text:
