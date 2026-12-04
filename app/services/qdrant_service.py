@@ -24,12 +24,19 @@ class QdrantService:
                 self._sync_client = QdrantClient(path=self.local_path)
             else:
                 try:
-                    client = QdrantClient(
-                        host=self.host,
-                        port=self.port,
-                        api_key=settings.QDRANT_API_KEY,
-                        timeout=3.0,
-                    )
+                    if settings.QDRANT_URL:
+                        client = QdrantClient(
+                            url=settings.QDRANT_URL,
+                            api_key=settings.QDRANT_API_KEY,
+                            timeout=3.0,
+                        )
+                    else:
+                        client = QdrantClient(
+                            host=self.host,
+                            port=self.port,
+                            api_key=settings.QDRANT_API_KEY,
+                            timeout=3.0,
+                        )
                     # Test connection
                     client.get_collections()
                     self._sync_client = client
@@ -47,12 +54,19 @@ class QdrantService:
                 self._async_client = AsyncQdrantClient(path=self.local_path)
             else:
                 try:
-                    client = AsyncQdrantClient(
-                        host=self.host,
-                        port=self.port,
-                        api_key=settings.QDRANT_API_KEY,
-                        timeout=3.0,
-                    )
+                    if settings.QDRANT_URL:
+                        client = AsyncQdrantClient(
+                            url=settings.QDRANT_URL,
+                            api_key=settings.QDRANT_API_KEY,
+                            timeout=3.0,
+                        )
+                    else:
+                        client = AsyncQdrantClient(
+                            host=self.host,
+                            port=self.port,
+                            api_key=settings.QDRANT_API_KEY,
+                            timeout=3.0,
+                        )
                     await client.get_collections()
                     self._async_client = client
                 except Exception as e:

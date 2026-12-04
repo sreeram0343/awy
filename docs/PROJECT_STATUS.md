@@ -1,0 +1,31 @@
+# AWY Development Status
+
+**3 December 2026.** Authorized GitHub repository: `sreeram0343/awy` • Development branch: `develop/awy-production`. AWY targets Indian automotive dealerships across the complete pre-purchase, purchase, and post-purchase customer advocacy lifecycle in English (`en`) and Malayalam (`ml`).
+
+See also: [Product Specification](PRODUCT_SPEC.md) • [Environment Setup](ENV_SETUP.md) • [User Journeys](USER_JOURNEYS.md) • [Agent Architecture](AGENT_ARCHITECTURE.md) • [Database Schema](DATABASE_SCHEMA.md) • [Security](SECURITY.md) • [Testing](TESTING.md).
+
+---
+
+## Component Assessment
+
+| Component | Classification | Evidence and Remaining Gap |
+| --- | --- | --- |
+| Repository & CI | COMPLETED | `sreeram0343/awy`, `.githooks/pre-push`, `AGENTS.md`, and `.github/workflows/ci.yml` enforced on `develop/awy-production`. |
+| Production schema & migrations | COMPLETED | Alembic chain `0001`–`0005` (`0005_ownership_and_complaints` adding `owned_vehicles`, `service_appointments`, `customer_complaints`) verified upgrade/downgrade/upgrade on SQLite. Live PostgreSQL validation pending local Postgres instance. |
+| Unified catalog & hybrid RAG | COMPLETED | SQL `catalog_service.py` + FastEmbed (`BAAI/bge-small-en-v1.5`) + BM25 + RRF over 20 Indian cars and motorcycles (`pilot_vehicles.json`). |
+| Deterministic finance backend | COMPLETED | State-aware RTO, IRDAI insurance, and reducing-balance EMI engines wired to `FinanceCalculator.tsx`. |
+| 10-node LangGraph & advocacy | COMPLETED | `supervisor`, `customer_advocacy` (commute suitability + conflict disclosure), `vehicle_discovery`, `vehicle_knowledge`, `finance`, `lead_qualification`, `appointment_coordination`, `ownership_support`, `customer_resolution`, `verification_handoff` via SQL checkpoints. |
+| Typed tool sandbox | COMPLETED | Full Section 11 registry (`search_vehicles` through `record_customer_feedback`, including ownership/service/complaint tools) with Pydantic validation, permissions, idempotency, prompt-injection sanitization, and audit logs. |
+| Post-purchase ownership & complaints | COMPLETED | Customer `My Vehicles` & `Ownership Support` + Dealership `Customers`, `Service Requests`, & `Customer Complaints` wired to persistent SQL services and safety-critical escalation guards. |
+| Voice + text unified channel | PARTIAL | Bilingual `AutomotiveAssistant.tsx` + `/api/v1/voice/*` orchestrate real speech/text turns with honest `unconfigured` fallback when `ELEVENLABS_API_KEY` / `GEMINI_API_KEY` are unset. Live mic/speaker hardware and external provider keys remain pending runtime config. |
+| Consent-governed customer memory | COMPLETED | Explicit opt-in `persistent_memory`, withdrawal, correction, export, and deletion via `/api/v1/memory/*` and `CustomerPrivacyView.tsx`. |
+| Dual-workspace Next.js frontend | COMPLETED | Clean `/`, `/assistant` (9 Customer nav tabs), and `/staff` (12 Dealership nav tabs) built cleanly (`npm run lint` 0 errors, `npx tsc --noEmit`, `npm run build` static routes `/`, `/assistant`, `/staff`). |
+| Automated verification | COMPLETED | `pytest tests -q`: **103 passed** (including Section 18 E2E lifecycle test & 6-scenario regression suite); frontend lint/tsc/build exit `0`. Live Playwright browser run and Docker/PostgreSQL staging pending runtime containers. |
+
+---
+
+## Next Milestones (Environment / External-Dependent)
+
+1. Configure runtime `.env` (`DATABASE_URL` PostgreSQL + optional `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`).
+2. Run live Playwright browser E2E verification against live FastAPI + Next.js + PostgreSQL + Qdrant processes.
+3. Execute container deployment drill with `docker-compose.prod.yml` and PostgreSQL backup/restore check.

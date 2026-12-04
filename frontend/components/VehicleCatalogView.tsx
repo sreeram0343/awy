@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { Vehicle } from "./VehicleCard";
 import { SearchIcon, HeartIcon, CompareIcon, PlusIcon } from "./AwyIcons";
+import { API_V1_BASE } from "../lib/api";
 
 interface VehicleCatalogViewProps {
   language: "en" | "ml";
@@ -13,7 +14,7 @@ interface VehicleCatalogViewProps {
   onOpenCompareView: () => void;
   comparingVehicles: Vehicle[];
   onToggleCompare: (vehicle: Vehicle) => void;
-  onOpenAddVehicleModal: () => void;
+  onOpenAddVehicleModal?: () => void;
   favourites: string[];
   onToggleFavourite: (vehicle: Vehicle) => void;
 }
@@ -59,7 +60,7 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
         if (maxPrice < 3000000) params.append("max_price", maxPrice.toString());
         if (minNcap > 0) params.append("min_ncap", minNcap.toString());
 
-        const url = `http://localhost:8000/api/v1/vehicles?${params.toString()}`;
+        const url = `${API_V1_BASE}/vehicles?${params.toString()}`;
         const res = await fetch(url);
         if (res.ok) {
           const json = await res.json();
@@ -261,13 +262,15 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
             </button>
           )}
 
-          <button
-            onClick={onOpenAddVehicleModal}
-            className="flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
-          >
-            <PlusIcon className="h-4 w-4 text-blue-600" />
-            <span>Add Vehicle</span>
-          </button>
+          {onOpenAddVehicleModal && (
+            <button
+              onClick={onOpenAddVehicleModal}
+              className="flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition shadow-2xs"
+            >
+              <PlusIcon className="h-4 w-4 text-blue-600" />
+              <span>Add Vehicle</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -290,7 +293,7 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
             <span className="text-xs text-slate-400 font-medium whitespace-nowrap">Sort by:</span>
             <select
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
+              onChange={(e) => setSortBy(e.target.value as "featured" | "price_asc" | "price_desc" | "mileage" | "safety")}
               className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-blue-500 shadow-2xs"
             >
               <option value="featured">Featured Inventory</option>

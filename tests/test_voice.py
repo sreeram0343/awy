@@ -2,9 +2,21 @@ import pytest
 import io
 import wave
 import base64
+from fastapi.testclient import TestClient
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.services.voice_service import voice_service
+
+
+def test_empty_audio_transcript_allows_retry_without_fabricating_speech():
+    client = TestClient(app)
+    session = client.post("/api/v1/voice/session", json={"language": "en"}).json()["data"]
+    with client.websocket_connect(session["websocket_url"]) as socket:
+        assert socket.receive_json()["state"] == "listening"
+        socket.send_json({"type": "audio_chunk", "is_final": True, "transcript": " "})
+        assert socket.receive_json()["code"] == "transcript_required"
+        socket.send_json({"type": "stop"})
+        assert socket.receive_json()["state"] == "ended"
 
 
 @pytest.mark.asyncio
@@ -36,15 +48,9 @@ async def test_voice_text_fallback_english():
         data = response.json()["data"]
         assert data["session_id"] == session_id
         assert len(data["response_text"]) > 10
-        assert data["audio_base64"] is not None
+        assert data["audio_provider"] == "unconfigured"
+        assert data["audio_base64"] is None
         assert len(data["recommended_vehicles"]) > 0
-
-        # Verify returned audio is a valid WAV container
-        raw_wav = base64.b64decode(data["audio_base64"])
-        with wave.open(io.BytesIO(raw_wav), "rb") as wf:
-            assert wf.getnchannels() == 1
-            assert wf.getsampwidth() == 2
-            assert wf.getframerate() == 16000
 
 
 @pytest.mark.asyncio
@@ -62,7 +68,8 @@ async def test_voice_text_fallback_malayalam():
         data = response.json()["data"]
         assert data["session_id"] == session_id
         assert len(data["response_text"]) > 0
-        assert data["audio_base64"] is not None
+        assert data["audio_provider"] == "unconfigured"
+        assert data["audio_base64"] is None
 
 
 def test_speech_wav_cadence_generator():

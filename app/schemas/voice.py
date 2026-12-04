@@ -22,6 +22,8 @@ class VoiceTextRequest(BaseModel):
     session_id: str
     text: str
     language: Literal["en", "ml"] = "en"
+    customer_id: Optional[str] = None
+    consent_given: bool = False
 
 
 class ToolExecutionTrace(BaseModel):
@@ -37,6 +39,7 @@ class VoiceTextResponse(BaseModel):
     user_text: str
     response_text: str
     audio_base64: Optional[str] = None
+    audio_provider: str = "unconfigured"
     language: str
     recommended_vehicles: Optional[List[Dict[str, Any]]] = None
     state: str = "idle"
@@ -61,10 +64,11 @@ class ElevenLabsTTSRequest(BaseModel):
 
 
 class ElevenLabsTTSResponse(BaseModel):
-    audio_base64: str
+    audio_base64: Optional[str] = None
     content_type: str = "audio/mpeg"
     provider: str = "elevenlabs"
     latency_ms: float = 0.0
+    message: Optional[str] = None
 
 
 class ElevenLabsSessionResponse(BaseModel):

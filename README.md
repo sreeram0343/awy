@@ -1,6 +1,10 @@
-# AWY Automotive Backend
+# AWY — Agent With You
 
-Production-grade data retrieval layer, hybrid search engine, and financial calculation backbone for **AWY**, an AI-powered automotive assistant covering both 4-wheelers and 2-wheelers in the Indian market.
+*With you, beyond the purchase.*
+
+AWY is a voice-first, self-improving agentic AI platform for automotive customer advocacy and dealership operations across Indian car and motorcycle dealerships (English & Malayalam), supporting pre-purchase discovery, verified comparisons, deterministic financing, test drives, post-purchase vehicle ownership, maintenance & warranty guidance, and complaint resolution across three web routes (`/` Public Website, `/assistant` Customer Workspace, and `/staff` Dealership Operations Portal).
+
+See the [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), [Agent Architecture](docs/AGENT_ARCHITECTURE.md), [Database Schema](docs/DATABASE_SCHEMA.md), [Security Controls](docs/SECURITY.md), [Testing Guide](docs/TESTING.md), and [Verified Project Status](docs/PROJECT_STATUS.md).
 
 ---
 
@@ -14,7 +18,7 @@ Production-grade data retrieval layer, hybrid search engine, and financial calcu
 
 ### Option 1: Standalone Local Run (No Docker Required)
 
-The project includes an automatic embedded fallback for both relational storage (`SQLite`) and vector search (`Embedded Qdrant on disk`), enabling instant zero-dependency local development.
+Select SQLite explicitly for local development. Qdrant falls back to embedded storage when the remote service is unavailable. The first ingestion downloads the embedding model. Run ingestion and the API sequentially when using the same embedded Qdrant directory.
 
 #### 1. Activate the Virtual Environment
 On Windows (PowerShell):
@@ -31,6 +35,7 @@ pip install -r requirements.txt
 #### 2. Run Data Ingestion (Initial Setup)
 Ingests the 20 pilot Indian vehicles (specs, multi-state pricing, and review vectors):
 ```powershell
+$env:DATABASE_URL = "sqlite+aiosqlite:///./awy_dev.db"
 python scripts/ingest_data.py
 ```
 
@@ -46,7 +51,7 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
 ---
 
-### Option 2: Docker Compose (Full Production Stack)
+### Option 2: Docker Compose development stack
 
 Runs PostgreSQL 16 with the `pgvector` extension, Qdrant Vector Engine, and FastAPI inside isolated containers.
 
@@ -66,7 +71,7 @@ docker compose down
 
 ## 🧪 Running Automated Tests
 
-Run the full test suite (database schema, health check, knowledge base, and 35-query hybrid search benchmark):
+Run the full suite in the same shell after ingestion, using dedicated development stores. The knowledge-base tests write to the configured database and vector collection.
 ```powershell
 pytest -v
 ```
@@ -91,16 +96,16 @@ curl -X POST "http://localhost:8000/api/v1/search" \
   }'
 ```
 
-### 2. Vehicle Structured Specs (`GET /api/v1/vehicles/{id}/specs`)
-Retrieve vehicle variants, dimensions, NCAP ratings, and state-wise pricing history (<20ms):
+### 2. Vehicle catalog detail (`GET /api/v1/vehicles/{id}`)
+Retrieve one entry from the six-vehicle demonstration catalog:
 ```bash
-curl "http://localhost:8000/api/v1/vehicles/<VEHICLE_UUID>/specs"
+curl "http://localhost:8000/api/v1/vehicles/11111111-1111-1111-1111-111111111111"
 ```
 
-### 3. Vehicle Comparison Matrix (`GET /api/v1/vehicles/compare`)
+### 3. Vehicle Comparison Matrix (`GET /api/v1/vehicles/compare/matrix`)
 Compare multiple vehicles side-by-side:
 ```bash
-curl "http://localhost:8000/api/v1/vehicles/compare?ids=<UUID_1>,<UUID_2>"
+curl "http://localhost:8000/api/v1/vehicles/compare/matrix?ids=<UUID_1>,<UUID_2>"
 ```
 
 ### 4. On-Road Price Estimation (`POST /api/v1/calculate/on-road-price`)
@@ -108,7 +113,6 @@ curl "http://localhost:8000/api/v1/vehicles/compare?ids=<UUID_1>,<UUID_2>"
 curl -X POST "http://localhost:8000/api/v1/calculate/on-road-price" \
   -H "Content-Type: application/json" \
   -d '{
-    "variant_id": "00000000-0000-0000-0000-000000000000",
     "state_code": "MH",
     "ex_showroom_price": 1100000.0
   }'
@@ -119,10 +123,10 @@ curl -X POST "http://localhost:8000/api/v1/calculate/on-road-price" \
 curl -X POST "http://localhost:8000/api/v1/calculate/emi" \
   -H "Content-Type: application/json" \
   -d '{
-    "on_road_price": 1250000.0,
+    "total_price": 1250000.0,
     "down_payment": 250000.0,
     "tenure_months": 60,
-    "interest_rate_annual": 9.5
+    "annual_interest_rate": 9.5
   }'
 ```
 
@@ -135,3 +139,11 @@ curl -X POST "http://localhost:8000/api/v1/calculate/emi" \
 - **`app/services/bm25_service.py`**: Sparse Okapi BM25 engine for technical nomenclature, trims, and feature codes.
 - **`app/services/hybrid_search_service.py`**: Combines dense vector retrieval with BM25 using Reciprocal Rank Fusion (RRF).
 - **`app/services/ingestion_service.py`**: Idempotent data ingestion with SHA-256 chunk hashing and version auditing.
+
+## Staff CRM pilot
+
+Run `python -m alembic upgrade head` on a fresh database **before** the ingestion script creates tables. Existing development databases initialized with `create_all` need a schema comparison before adopting Alembic. Keep the same `DATABASE_URL` for migrations, issuance and the API.
+
+From a private operator terminal, use `python -m scripts.staff_access issue STAFF_ID DEALERSHIP_ID viewer` or replace `viewer` with `manager`. The command prints a personal credential once and stores its digest. Deliver it privately. The default lifetime is eight hours. Reissuing for the same staff ID rotates the credential. Use `python -m scripts.staff_access revoke STAFF_ID` to withdraw access.
+
+Start the frontend from `frontend` with `npm ci` and `npm run dev`, then open `/staff`. Development defaults to the API at localhost:8000. Production builds use same-origin `/api/v1` unless `NEXT_PUBLIC_API_BASE_URL` is set at build time. Use HTTPS and a trusted API origin. Managers can update lead status and request appointments. The dealer must separately confirm availability.

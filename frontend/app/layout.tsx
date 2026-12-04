@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AWY — Agent With You | Autonomous AI Assistant Platform",
+  title: "AWY — Agent With You | With you, beyond the purchase.",
   description:
-    "AWY (Agent With You) is a premium, production-ready AI assistant platform featuring real-time voice, persistent memory, multi-agent orchestration, and workspace integrations.",
+    "AWY (Agent With You) is a voice-first, self-improving automotive customer advocacy platform covering vehicle discovery, verified comparisons, on-road EMI planning, test drives, ownership maintenance, warranty guidance, and complaint resolution.",
 };
 
 export default function RootLayout({

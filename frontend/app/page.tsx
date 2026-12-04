@@ -1,343 +1,372 @@
-"use client";
+import Link from "next/link";
+import { AwyLogoMark, VoiceIcon, CarIcon, CompareIcon, CheckIcon, ShieldIcon } from "../components/AwyIcons";
 
-import React, { useState, useEffect } from "react";
-import { Sidebar, NavTab } from "../components/Sidebar";
-import { TopHeader } from "../components/TopHeader";
-import { HomeDashboard } from "../components/HomeDashboard";
-import { VehicleCatalogView } from "../components/VehicleCatalogView";
-import { VehicleComparisonView } from "../components/VehicleComparisonView";
-import { VehicleDetailsModal } from "../components/VehicleDetailsModal";
-import { VehicleAdminModal } from "../components/VehicleAdminModal";
-import { TestDriveModal } from "../components/TestDriveModal";
-import { DealershipCRM } from "../components/DealershipCRM";
-import { FinanceCalculator } from "../components/FinanceCalculator";
-import { VoiceAssistant } from "../components/VoiceAssistant";
-import { ChatView } from "../components/ChatView";
-import { AgentsPanel } from "../components/AgentsPanel";
-import { MemoryPanel } from "../components/MemoryPanel";
-import { TasksView } from "../components/TasksView";
-import { IntegrationsPanel } from "../components/IntegrationsPanel";
-import { AnalyticsView } from "../components/AnalyticsView";
-import { CommandPalette } from "../components/CommandPalette";
-import { VoiceSettingsModal } from "../components/VoiceSettingsModal";
-import { HelpModal } from "../components/HelpModal";
-import { Vehicle } from "../components/VehicleCard";
+export default function HomePage() {
+  const workflows = [
+    {
+      title: "Vehicle Discovery",
+      description:
+        "Search cars and motorcycles by budget, fuel type, safety rating, range, or city/highway usage using grounded dealership catalog retrieval.",
+      icon: CarIcon,
+    },
+    {
+      title: "Verified Comparisons",
+      description:
+        "Compare specifications side by side—ex-showroom price, Global NCAP ratings, powertrain efficiency, ground clearance, and boot space.",
+      icon: CompareIcon,
+    },
+    {
+      title: "On-Road Price & EMI",
+      description:
+        "Calculate deterministic state-wise road tax, insurance, registration charges, and reducing-balance monthly EMIs directly on the backend.",
+      icon: CheckIcon,
+    },
+    {
+      title: "Test Drives & Ownership Support",
+      description:
+        "Coordinate consented test drives, track vehicle service intervals and warranties, request service slots, and resolve dealership complaints.",
+      icon: VoiceIcon,
+    },
+  ];
 
-export default function Home() {
-  const [activeTab, setActiveTab] = useState<NavTab>("home");
-  const [language, setLanguage] = useState<"en" | "ml">("en");
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [isVoiceSettingsOpen, setIsVoiceSettingsOpen] = useState(false);
-  const [isHelpOpen, setIsHelpOpen] = useState(false);
-  const [externalPrompt, setExternalPrompt] = useState<string | null>(null);
+  const dealershipBenefits = [
+    {
+      title: "Structured Lead Capture",
+      detail:
+        "Captures buyer budget, vehicle interest, financing intent, and contact consent only when customers choose to share details.",
+    },
+    {
+      title: "Staff-Confirmed Appointments",
+      detail:
+        "Customer test drive submissions start in pending/requested state so sales advisors confirm real showroom availability.",
+    },
+    {
+      title: "Catalog & Operations Workspace",
+      detail:
+        "Authenticated dealership staff manage inventory, lead stages, follow-up queues, evaluation benchmarks, and prompt governance.",
+    },
+  ];
 
-  // Vehicle Management State
-  const [allCatalogVehicles, setAllCatalogVehicles] = useState<Vehicle[]>([]);
-  const [selectedVehicleForDetails, setSelectedVehicleForDetails] = useState<Vehicle | null>(null);
-  const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
-  const [selectedVehicleForTestDrive, setSelectedVehicleForTestDrive] = useState<Vehicle | null>(null);
-  const [isTestDriveModalOpen, setIsTestDriveModalOpen] = useState(false);
-  const [comparingVehicles, setComparingVehicles] = useState<Vehicle[]>([]);
-  const [favourites, setFavourites] = useState<string[]>(["11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333"]);
-  const [vehicleToEdit, setVehicleToEdit] = useState<Vehicle | null>(null);
-  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
-
-  // Fetch initial catalog vehicles
-  useEffect(() => {
-    const loadVehicles = async () => {
-      try {
-        const res = await fetch("http://localhost:8000/api/v1/vehicles");
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data && Array.isArray(json.data)) {
-            setAllCatalogVehicles(json.data);
-            return;
-          }
-        }
-      } catch {
-        // Fallback handled gracefully
-      }
-    };
-    loadVehicles();
-  }, []);
-
-  const handleSelectTab = (tab: NavTab) => {
-    if (tab === "settings") {
-      setIsVoiceSettingsOpen(true);
-      return;
-    }
-    if (tab === "help") {
-      setIsHelpOpen(true);
-      return;
-    }
-    setActiveTab(tab);
-  };
-
-  const handlePromptSelect = (prompt: string) => {
-    setExternalPrompt(prompt);
-    setActiveTab("home");
-  };
-
-  const handleSelectVehicleForDetails = (vehicle: Vehicle) => {
-    setSelectedVehicleForDetails(vehicle);
-    setIsDetailsModalOpen(true);
-  };
-
-  const handleSelectVehicleForTestDrive = (vehicle: Vehicle) => {
-    setSelectedVehicleForTestDrive(vehicle);
-    setIsTestDriveModalOpen(true);
-  };
-
-  const handleSelectVehicleForEMI = (vehicle: Vehicle) => {
-    setSelectedVehicleForDetails(vehicle);
-    setActiveTab("finance");
-  };
-
-  const handleToggleCompare = (vehicle: Vehicle) => {
-    if (comparingVehicles.some((v) => v.id === vehicle.id)) {
-      setComparingVehicles(comparingVehicles.filter((v) => v.id !== vehicle.id));
-    } else {
-      if (comparingVehicles.length >= 3) {
-        alert("Maximum 3 vehicles can be compared side-by-side.");
-        return;
-      }
-      setComparingVehicles([...comparingVehicles, vehicle]);
-    }
-  };
-
-  const handleToggleFavourite = (vehicle: Vehicle) => {
-    if (favourites.includes(vehicle.id)) {
-      setFavourites(favourites.filter((id) => id !== vehicle.id));
-    } else {
-      setFavourites([...favourites, vehicle.id]);
-    }
-  };
-
-  const handleOpenAddVehicle = () => {
-    setVehicleToEdit(null);
-    setIsAdminModalOpen(true);
-  };
-
-  const handleOpenEditVehicle = (vehicle: Vehicle) => {
-    setVehicleToEdit(vehicle);
-    setIsAdminModalOpen(true);
-  };
-
-  const handleSaveVehicleSuccess = (saved: Vehicle) => {
-    setAllCatalogVehicles((prev) => {
-      const idx = prev.findIndex((v) => v.id === saved.id);
-      if (idx >= 0) {
-        const updated = [...prev];
-        updated[idx] = saved;
-        return updated;
-      }
-      return [saved, ...prev];
-    });
-    if (selectedVehicleForDetails?.id === saved.id) {
-      setSelectedVehicleForDetails(saved);
-    }
-  };
-
-  const handleDeleteVehicleSuccess = (id: string) => {
-    setAllCatalogVehicles((prev) => prev.filter((v) => v.id !== id));
-    setComparingVehicles((prev) => prev.filter((v) => v.id !== id));
-    if (selectedVehicleForDetails?.id === id) {
-      setIsDetailsModalOpen(false);
-      setSelectedVehicleForDetails(null);
-    }
-  };
+  const privacyPrinciples = [
+    "Explicit consent before persisting customer preferences across visits.",
+    "One-click preference export, editing, consent withdrawal, and deletion.",
+    "No unconfirmed test drives or simulated notifications sent to buyers.",
+    "Separate role-authenticated staff workspace protected by signed tokens.",
+  ];
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white text-slate-900 selection:bg-blue-600 selection:text-white font-sans antialiased">
-      {/* 1. Slim Left Sidebar matching reference screenshot */}
-      <Sidebar
-        activeTab={activeTab}
-        setActiveTab={handleSelectTab}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-      />
-
-      {/* 2. Main Application Container */}
-      <div className="flex flex-1 flex-col overflow-hidden bg-slate-50/40">
-        {/* Top Header Bar */}
-        <TopHeader
-          onOpenMobileMenu={() => setMobileSidebarOpen(true)}
-          onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
-          language={language}
-          setLanguage={setLanguage}
-          onSelectPrompt={handlePromptSelect}
-        />
-
-        {/* Dynamic Views Area */}
-        <main className="flex-1 overflow-y-auto">
-          {activeTab === "home" && (
-            <HomeDashboard
-              language={language}
-              setActiveTab={handleSelectTab}
-              onOpenVoiceSettings={() => setIsVoiceSettingsOpen(true)}
-              externalPrompt={externalPrompt}
-              onClearExternalPrompt={() => setExternalPrompt(null)}
-              onSelectVehicleForDetails={handleSelectVehicleForDetails}
-              onOpenTestDrive={handleSelectVehicleForTestDrive}
-              onOpenEMI={handleSelectVehicleForEMI}
-            />
-          )}
-
-          {activeTab === "vehicles" && (
-            <VehicleCatalogView
-              language={language}
-              onSelectVehicleForDetails={handleSelectVehicleForDetails}
-              onSelectVehicleForEMI={handleSelectVehicleForEMI}
-              onSelectVehicleForTestDrive={handleSelectVehicleForTestDrive}
-              onOpenCompareView={() => setActiveTab("compare")}
-              comparingVehicles={comparingVehicles}
-              onToggleCompare={handleToggleCompare}
-              onOpenAddVehicleModal={handleOpenAddVehicle}
-              favourites={favourites}
-              onToggleFavourite={handleToggleFavourite}
-            />
-          )}
-
-          {activeTab === "compare" && (
-            <VehicleComparisonView
-              vehicles={comparingVehicles}
-              allVehicles={allCatalogVehicles}
-              onRemoveVehicle={(id) => setComparingVehicles(comparingVehicles.filter((v) => v.id !== id))}
-              onAddVehicle={(v) => handleToggleCompare(v)}
-              language={language}
-              onOpenTestDrive={handleSelectVehicleForTestDrive}
-              onOpenEMI={handleSelectVehicleForEMI}
-              onAskAI={handlePromptSelect}
-              onOpenDetails={handleSelectVehicleForDetails}
-            />
-          )}
-
-          {activeTab === "crm" && (
-            <DealershipCRM
-              language={language}
-              prefilledVehicle={selectedVehicleForDetails}
-            />
-          )}
-
-          {activeTab === "finance" && (
-            <FinanceCalculator
-              language={language}
-              selectedVehicle={selectedVehicleForDetails}
-            />
-          )}
-
-          {activeTab === "voice" && (
-            <div className="py-6">
-              <VoiceAssistant
-                language={language}
-                setLanguage={setLanguage}
-                setGlobalConnectionState={() => {}}
-                onOpenAgentsTab={() => setActiveTab("agents")}
-                onOpenMemoryTab={() => setActiveTab("memory")}
-              />
+    <div className="min-h-screen bg-slate-50 text-slate-900">
+      {/* Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8">
+          <Link href="/" className="flex items-center gap-3">
+            <AwyLogoMark size={34} />
+            <div>
+              <span className="block text-sm font-bold tracking-tight text-slate-900">AWY</span>
+              <span className="block text-[11px] font-medium text-slate-500">Agent With You</span>
             </div>
-          )}
+          </Link>
 
-          {activeTab === "chat" && (
-            <ChatView language={language} />
-          )}
+          <nav className="hidden items-center gap-6 text-xs font-medium text-slate-600 md:flex">
+            <a href="#workflows" className="hover:text-slate-900">
+              Workflows
+            </a>
+            <a href="#voice" className="hover:text-slate-900">
+              Voice Discovery
+            </a>
+            <a href="#dealerships" className="hover:text-slate-900">
+              For Dealerships
+            </a>
+            <a href="#privacy" className="hover:text-slate-900">
+              Privacy &amp; Security
+            </a>
+          </nav>
 
-          {activeTab === "agents" && (
-            <AgentsPanel
-              language={language}
-              onSelectAgentPrompt={handlePromptSelect}
-            />
-          )}
+          <div className="flex items-center gap-2.5">
+            <Link
+              href="/assistant?tab=vehicles"
+              className="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:inline-flex"
+            >
+              Explore Vehicles
+            </Link>
+            <Link
+              href="/staff"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Sign In
+            </Link>
+            <Link
+              href="/assistant"
+              className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800"
+            >
+              Talk to AWY
+            </Link>
+          </div>
+        </div>
+      </header>
 
-          {activeTab === "memory" && (
-            <MemoryPanel language={language} />
-          )}
+      {/* Hero Section */}
+      <section className="mx-auto max-w-6xl px-5 pb-16 pt-14 sm:px-8 sm:pt-20">
+        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-7">
+            <p className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1 text-xs font-medium text-slate-600">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              Automotive Customer Advocacy • English &amp; മലയാളം
+            </p>
 
-          {activeTab === "tasks" && (
-            <TasksView
-              language={language}
-              onTriggerVoiceQuery={handlePromptSelect}
-            />
-          )}
+            <h1 className="mt-5 text-4xl font-bold tracking-tight text-slate-900 sm:text-5xl">
+              With you, beyond the purchase.
+            </h1>
 
-          {activeTab === "integrations" && (
-            <IntegrationsPanel language={language} />
-          )}
+            <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
+              AWY (Agent With You) advocates for buyers and owners across the full automotive
+              lifecycle: personalized vehicle discovery, verified comparisons, state-wise EMI
+              planning, test drives, scheduled maintenance guidance, warranty clarity, and
+              dealership resolution.
+            </p>
 
-          {activeTab === "analytics" && (
-            <AnalyticsView language={language} />
-          )}
-        </main>
-      </div>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                href="/assistant"
+                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-slate-800"
+              >
+                <VoiceIcon className="h-4 w-4" />
+                Talk to AWY
+              </Link>
+              <Link
+                href="/assistant?tab=vehicles"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+              >
+                <CarIcon className="h-4 w-4" />
+                Explore Vehicles
+              </Link>
+              <Link
+                href="/staff"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200/70"
+              >
+                For Dealerships
+              </Link>
+            </div>
+          </div>
 
-      {/* 3. Global Interactive Modals */}
-      <VehicleDetailsModal
-        vehicle={selectedVehicleForDetails}
-        isOpen={isDetailsModalOpen}
-        onClose={() => setIsDetailsModalOpen(false)}
-        language={language}
-        isFavourite={selectedVehicleForDetails ? favourites.includes(selectedVehicleForDetails.id) : false}
-        onToggleFavourite={handleToggleFavourite}
-        onAddToCompare={(v) => {
-          handleToggleCompare(v);
-          setActiveTab("compare");
-          setIsDetailsModalOpen(false);
-        }}
-        onOpenTestDrive={(v) => {
-          setIsDetailsModalOpen(false);
-          handleSelectVehicleForTestDrive(v);
-        }}
-        onOpenEMI={(v) => {
-          setIsDetailsModalOpen(false);
-          handleSelectVehicleForEMI(v);
-        }}
-        onAskAI={(prompt) => {
-          setIsDetailsModalOpen(false);
-          handlePromptSelect(prompt);
-        }}
-        onEditVehicle={(v) => {
-          setIsDetailsModalOpen(false);
-          handleOpenEditVehicle(v);
-        }}
-      />
+          <div className="lg:col-span-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                How Buyers Use AWY
+              </p>
+              <ol className="mt-4 space-y-4 text-sm text-slate-700">
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                    1
+                  </span>
+                  <div>
+                    <p className="font-semibold text-slate-900">Describe your driving needs</p>
+                    <p className="text-xs text-slate-500">
+                      Speak or type budget, seating, fuel preference, or daily commute in English or
+                      Malayalam.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                    2
+                  </span>
+                  <div>
+                    <p className="font-semibold text-slate-900">Review grounded recommendations</p>
+                    <p className="text-xs text-slate-500">
+                      Compare shortlisted vehicles side by side and inspect transparent road tax and
+                      EMI schedules.
+                    </p>
+                  </div>
+                </li>
+                <li className="flex gap-3">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-900 text-xs font-semibold text-white">
+                    3
+                  </span>
+                  <div>
+                    <p className="font-semibold text-slate-900">Request a test drive with consent</p>
+                    <p className="text-xs text-slate-500">
+                      Submit a preferred slot directly to the dealership queue or speak with a human
+                      advisor.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <TestDriveModal
-        vehicle={selectedVehicleForTestDrive}
-        isOpen={isTestDriveModalOpen}
-        onClose={() => setIsTestDriveModalOpen(false)}
-        language={language}
-      />
+      {/* Supported Automotive Workflows */}
+      <section id="workflows" className="border-t border-slate-200 bg-white py-16">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Supported Automotive Workflows
+            </p>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+              Focused on every stage from vehicle discovery to test drive
+            </h2>
+          </div>
 
-      <VehicleAdminModal
-        isOpen={isAdminModalOpen}
-        onClose={() => setIsAdminModalOpen(false)}
-        vehicleToEdit={vehicleToEdit}
-        onSaveSuccess={handleSaveVehicleSuccess}
-        onDeleteSuccess={handleDeleteVehicleSuccess}
-      />
+          <div className="mt-10 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {workflows.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5"
+                >
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <h3 className="mt-4 text-base font-semibold text-slate-900">{item.title}</h3>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-600">{item.description}</p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
-      <CommandPalette
-        isOpen={isCommandPaletteOpen}
-        onClose={() => setIsCommandPaletteOpen(false)}
-        onSelectPrompt={handlePromptSelect}
-        onNavigate={(tab) => {
-          setActiveTab(tab);
-          setIsCommandPaletteOpen(false);
-        }}
-      />
+      {/* Voice Discovery */}
+      <section id="voice" className="border-t border-slate-200 bg-slate-50 py-16">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="grid grid-cols-1 gap-8 rounded-2xl border border-slate-200 bg-white p-6 sm:p-10 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Voice-First Discovery
+              </p>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                Natural conversation grounded in real dealership data
+              </h2>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600">
+                AWY pairs low-latency voice interaction with hybrid sparse + dense catalog retrieval
+                and deterministic backend financial math. Every vehicle specification, price, and
+                EMI breakdown comes from structured catalog and pricing engines—not guesswork.
+              </p>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <Link
+                  href="/assistant"
+                  className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Open Voice &amp; Chat Workspace
+                </Link>
+                <Link
+                  href="/assistant?tab=finance"
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Calculate On-Road &amp; EMI
+                </Link>
+              </div>
+            </div>
 
-      <VoiceSettingsModal
-        isOpen={isVoiceSettingsOpen}
-        onClose={() => setIsVoiceSettingsOpen(false)}
-        language={language}
-        setLanguage={setLanguage}
-      />
+            <div className="space-y-3 lg:col-span-5">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold text-slate-800">
+                  &ldquo;Find safe automatic SUVs under ₹15 lakh.&rdquo;
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Filters grounded catalog inventory by transmission, safety rating, and budget.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold text-slate-800">
+                  &ldquo;₹15 ലക്ഷത്തിൽ താഴെയുള്ള മികച്ച ഫാമിലി കാർ ഏതാണ്?&rdquo;
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Supports Malayalam automotive queries with bilingual assistant responses.
+                </p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold text-slate-800">
+                  &ldquo;Calculate Kerala on-road price and 5-year EMI.&rdquo;
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Computes state-specific RTO, insurance, FASTag, and monthly loan amortization.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
-      <HelpModal
-        isOpen={isHelpOpen}
-        onClose={() => setIsHelpOpen(false)}
-      />
+      {/* For Dealerships */}
+      <section id="dealerships" className="border-t border-slate-200 bg-white py-16">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                For Dealerships
+              </p>
+              <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+                Separate staff portal for inventory, leads, and showroom bookings
+              </h2>
+            </div>
+            <Link
+              href="/staff"
+              className="rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-slate-800"
+            >
+              Dealership Staff Sign In
+            </Link>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
+            {dealershipBenefits.map((item) => (
+              <div key={item.title} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5">
+                <h3 className="text-base font-semibold text-slate-900">{item.title}</h3>
+                <p className="mt-2 text-xs leading-relaxed text-slate-600">{item.detail}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* Privacy & Security */}
+      <section id="privacy" className="border-t border-slate-200 bg-slate-50 py-16">
+        <div className="mx-auto max-w-6xl px-5 sm:px-8">
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-10">
+            <div className="flex items-center gap-2.5 text-slate-800">
+              <ShieldIcon className="h-5 w-5" />
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Privacy &amp; Security Principles
+              </p>
+            </div>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
+              Consent-first memory and transparent workflow state
+            </h2>
+            <ul className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {privacyPrinciples.map((principle) => (
+                <li
+                  key={principle}
+                  className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700"
+                >
+                  <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                  <span>{principle}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Footer */}
+      <footer className="border-t border-slate-200 bg-white py-8">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 text-xs text-slate-500 sm:px-8">
+          <p>AWY — Agent With You • Automotive Sales &amp; Dealership AI Platform</p>
+          <div className="flex items-center gap-4">
+            <Link href="/assistant" className="hover:text-slate-800">
+              Customer Assistant
+            </Link>
+            <Link href="/assistant?tab=vehicles" className="hover:text-slate-800">
+              Explore Vehicles
+            </Link>
+            <Link href="/staff" className="hover:text-slate-800">
+              Dealership Staff
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

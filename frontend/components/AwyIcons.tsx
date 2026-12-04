@@ -252,3 +252,33 @@ export const PlusIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-
     <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
   </svg>
 );
+
+export const AwyLogoMark: React.FC<{ size?: number }> = ({ size = 32 }) => (
+  <svg width={size} height={size} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path
+      d="M16 3.5L4 25.5C3.3 26.8 4.2 28.5 5.8 28.5H26.2C27.8 28.5 28.7 26.8 28 25.5L16 3.5Z"
+      stroke="#0f172a"
+      strokeWidth="3.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path d="M16 11.5L9.5 23.5H22.5L16 11.5Z" fill="#0f172a" fillOpacity="0.85" />
+  </svg>
+);
+
+export const ShieldIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      d="M12 3l7 4v5c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V7l7-4z"
+    />
+    <path strokeLinecap="round" strokeLinejoin="round" d="M9.5 12.5l1.75 1.75L15 10.5" />
+  </svg>
+);
+
+export const SendIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
+  <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m0 0l-6-6m6 6l-6 6" />
+  </svg>
+);

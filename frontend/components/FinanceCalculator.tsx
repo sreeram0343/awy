@@ -1,12 +1,28 @@
 "use client";
 
-import React, { useState, useEffect, useId } from "react";
+import React, { useState, useId, useEffect } from "react";
 import { Vehicle } from "./VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 
 interface FinanceCalculatorProps {
   selectedVehicle: Vehicle | null;
   language: "en" | "ml";
   onLeadCreated?: () => void;
+}
+
+interface OnRoadResult {
+  rto_tax_amount?: number;
+  insurance_amount?: number;
+  fastag_and_charges?: number;
+  total_on_road_price: number;
+  rule_version?: string;
+}
+
+interface EMIResult {
+  monthly_emi: number;
+  loan_principal: number;
+  total_interest: number;
+  total_repayment: number;
 }
 
 export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
@@ -25,6 +41,11 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const [tenureMonths, setTenureMonths] = useState<number>(60);
   const [interestRateAnnual, setInterestRateAnnual] = useState<number>(9.5);
 
+  const [onRoadData, setOnRoadData] = useState<OnRoadResult | null>(null);
+  const [emiData, setEmiData] = useState<EMIResult | null>(null);
+  const [calcLoading, setCalcLoading] = useState<boolean>(false);
+  const [calcError, setCalcError] = useState<string | null>(null);
+
   // Lead Dispatch Modal state
   const [showLeadModal, setShowLeadModal] = useState<boolean>(false);
   const [customerName, setCustomerName] = useState("");
@@ -33,6 +54,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const [consentGiven, setConsentGiven] = useState(false);
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadSuccessMsg, setLeadSuccessMsg] = useState("");
+  const [leadErrorMsg, setLeadErrorMsg] = useState<string | null>(null);
 
   const nameInputId = useId();
   const phoneInputId = useId();
@@ -40,53 +62,113 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const consentCheckboxId = useId();
 
   // Sync when selectedVehicle changes
-  useEffect(() => {
+  const [previousSelection, setPreviousSelection] = useState(selectedVehicle);
+  if (selectedVehicle !== previousSelection) {
+    setPreviousSelection(selectedVehicle);
     if (selectedVehicle) {
       setExShowroomPrice(selectedVehicle.ex_showroom_price);
       setVehicleName(`${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.variant}`);
     }
-  }, [selectedVehicle]);
-
-  // Tax and On-Road Calculations
-  const rtoTaxRate = stateCode === "KL" ? 0.12 : stateCode === "KA" ? 0.14 : stateCode === "TN" ? 0.11 : 0.10;
-  const rtoTax = exShowroomPrice * rtoTaxRate;
-  const insurance = Math.round(exShowroomPrice * 0.028 + 12000);
-  const handlingFastag = 2500;
-  const onRoadPrice = Math.round(exShowroomPrice + rtoTax + insurance + handlingFastag);
-
-  const downPaymentAmount = Math.round((onRoadPrice * downPaymentPercent) / 100);
-  const loanAmount = Math.max(0, onRoadPrice - downPaymentAmount);
-
-  // Reducing Balance Monthly EMI Formula
-  const monthlyRate = (interestRateAnnual / 12) / 100;
-  let monthlyEmi = 0;
-  if (monthlyRate > 0 && tenureMonths > 0) {
-    const factor = Math.pow(1 + monthlyRate, tenureMonths);
-    monthlyEmi = Math.round((loanAmount * monthlyRate * factor) / (factor - 1));
-  } else if (tenureMonths > 0) {
-    monthlyEmi = Math.round(loanAmount / tenureMonths);
   }
 
-  const totalPayment = monthlyEmi * tenureMonths;
-  const totalInterest = Math.max(0, totalPayment - loanAmount);
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setCalcLoading(true);
+      setCalcError(null);
+      try {
+        const category = selectedVehicle?.category === "2W" ? "2W" : "4W";
+        const fuel =
+          selectedVehicle?.fuel_type === "Electric"
+            ? "EV"
+            : selectedVehicle?.fuel_type || "Petrol";
+
+        const onRoadRes = await fetch(`${API_V1_BASE}/calculate/on-road-price`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            state_code: stateCode,
+            category,
+            fuel_type: fuel,
+            ex_showroom_price: exShowroomPrice,
+            engine_capacity_cc: selectedVehicle?.engine_capacity_cc || null,
+          }),
+        });
+        if (!onRoadRes.ok) {
+          throw new Error(`On-road price API returned ${onRoadRes.status}`);
+        }
+        const onRoadJson = await onRoadRes.json();
+        const orData = onRoadJson.data;
+        const totalOnRoad = Number(orData.total_on_road_price || exShowroomPrice);
+        setOnRoadData({
+          rto_tax_amount: Number(orData.rto_tax?.tax_amount ?? orData.rto_tax_amount ?? 0),
+          insurance_amount: Number(orData.insurance?.total_premium ?? orData.insurance_amount ?? 0),
+          fastag_and_charges: Number(orData.incidental_charges ?? orData.fastag_and_charges ?? 500),
+          total_on_road_price: totalOnRoad,
+          rule_version: orData.rule_version,
+        });
+
+        const emiRes = await fetch(`${API_V1_BASE}/calculate/emi`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            total_price: totalOnRoad,
+            down_payment_percent: downPaymentPercent,
+            tenure_months: tenureMonths,
+            annual_interest_rate: interestRateAnnual,
+            include_schedule: false,
+          }),
+        });
+        if (!emiRes.ok) {
+          throw new Error(`EMI API returned ${emiRes.status}`);
+        }
+        const emiJson = await emiRes.json();
+        setEmiData(emiJson.data);
+      } catch (err) {
+        if ((err as Error).name !== "AbortError") {
+          setCalcError("Unable to reach backend finance calculation service.");
+        }
+      } finally {
+        setCalcLoading(false);
+      }
+    }, 150);
+
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [exShowroomPrice, stateCode, downPaymentPercent, tenureMonths, interestRateAnnual, selectedVehicle]);
+
+  const onRoadPrice = onRoadData?.total_on_road_price ?? exShowroomPrice;
+  const rtoTax = onRoadData?.rto_tax_amount ?? 0;
+  const insurance = onRoadData?.insurance_amount ?? 0;
+  const handlingFastag = onRoadData?.fastag_and_charges ?? 0;
+  const downPaymentAmount = Math.round((onRoadPrice * downPaymentPercent) / 100);
+  const loanAmount = emiData?.loan_principal ?? Math.max(0, onRoadPrice - downPaymentAmount);
+  const monthlyEmi = emiData?.monthly_emi ?? 0;
+  const totalPayment = emiData?.total_repayment ?? 0;
+  const totalInterest = emiData?.total_interest ?? 0;
   const principalShare = totalPayment > 0 ? (loanAmount / totalPayment) * 100 : 80;
   const interestShare = 100 - principalShare;
 
   const handleLeadDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!consentGiven) {
-      alert("Please check the consent box to proceed in compliance with DPDP regulations.");
+      setLeadErrorMsg("Please check the consent box to proceed.");
       return;
     }
     setSubmittingLead(true);
     setLeadSuccessMsg("");
+    setLeadErrorMsg(null);
 
     try {
-      const res = await fetch("http://localhost:8000/api/v1/leads/dispatch", {
+      const res = await fetch(`${API_V1_BASE}/leads/dispatch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          variant_id: selectedVehicle?.id || "11111111-1111-1111-1111-111111111111",
+          variant_id: selectedVehicle?.id || "a1111111-1111-4111-a111-111111111111",
           user_name: customerName,
           user_email: customerEmail || "customer@example.com",
           user_phone: customerPhone,
@@ -100,8 +182,8 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
       if (res.ok) {
         setLeadSuccessMsg(
           language === "ml"
-            ? "നിങ്ങളുടെ ഫിനാൻസ് പ്രീ-അപ്രൂവൽ അപേക്ഷ വിജയകരമായി സമർപ്പിച്ചു. ഞങ്ങളുടെ എക്സിക്യൂട്ടീവ് ഉടൻ ബന്ധപ്പെടും."
-            : "Pre-approval application submitted successfully. Apex Motors finance consultant will contact you shortly."
+            ? "നിങ്ങളുടെ ഫിനാൻസ് അപേക്ഷ വിജയകരമായി സമർപ്പിച്ചു. ഞങ്ങളുടെ എക്സിക്യൂട്ടീവ് ഉടൻ ബന്ധപ്പെടും."
+            : "Indicative financing inquiry submitted. A dealership finance advisor will contact you shortly."
         );
         setTimeout(() => {
           setShowLeadModal(false);
@@ -109,16 +191,11 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
           if (onLeadCreated) onLeadCreated();
         }, 1800);
       } else {
-        throw new Error("Failed to dispatch");
+        const errBody = await res.json().catch(() => ({}));
+        setLeadErrorMsg(errBody?.detail || `Failed to submit application (${res.status}).`);
       }
     } catch {
-      // Local fallback
-      setLeadSuccessMsg("Application registered locally in CRM system.");
-      setTimeout(() => {
-        setShowLeadModal(false);
-        setLeadSuccessMsg("");
-        if (onLeadCreated) onLeadCreated();
-      }, 1500);
+      setLeadErrorMsg("Unable to reach dealership CRM backend. Please try again.");
     } finally {
       setSubmittingLead(false);
     }
@@ -210,7 +287,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
                 <span className="font-mono text-zinc-800">₹{exShowroomPrice.toLocaleString("en-IN")}</span>
               </div>
               <div className="flex justify-between text-zinc-500">
-                <span>RTO Road Tax ({Math.round(rtoTaxRate * 100)}%)</span>
+                <span>RTO Road Tax ({stateCode})</span>
                 <span className="font-mono text-zinc-800">₹{Math.round(rtoTax).toLocaleString("en-IN")}</span>
               </div>
               <div className="flex justify-between text-zinc-500">
@@ -314,7 +391,11 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
                 <span className="text-xs text-zinc-500">/ month</span>
               </div>
               <p className="mt-1 text-[11px] text-zinc-500">
-                Computed via standard reducing-balance amortized methodology
+                {calcLoading
+                  ? "Calculating via backend finance engine..."
+                  : calcError
+                  ? calcError
+                  : `Indicative estimate via AWY finance engine${onRoadData?.rule_version ? ` (${onRoadData.rule_version})` : ""}`}
               </p>
             </div>
 
@@ -400,6 +481,11 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
               </div>
             ) : (
               <form onSubmit={handleLeadDispatch} className="space-y-4 text-xs">
+                {leadErrorMsg && (
+                  <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                    {leadErrorMsg}
+                  </div>
+                )}
                 <div>
                   <label htmlFor={nameInputId} className="block font-medium text-zinc-700 mb-1">Full Name</label>
                   <input

@@ -7,6 +7,8 @@ venv/
 *.db
 *.sqlite3
 .env
+.env.*
+!.env.example
 qdrant_storage/
 .pytest_cache/
 .coverage
@@ -22,3 +24,8 @@ out/
 frontend/node_modules/
 frontend/.next/
 frontend/out/
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+frontend/next-env.d.ts
+frontend/tsconfig.tsbuildinfo
