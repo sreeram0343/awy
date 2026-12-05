@@ -6,9 +6,7 @@ import {
   AudioInputOption,
   MicMonitorHandle,
   getSelectedMicDeviceId,
-  getStoredVoicePrefs,
   listAudioInputs,
-  saveStoredVoicePrefs,
   setSelectedMicDeviceId,
   startMicLevelMonitor,
   voiceAudioEngine,
@@ -23,7 +21,11 @@ interface VoiceSettingsModalProps {
 
 interface ProviderDiagnostics {
   configured: boolean;
-  voice_id: string;
+  llm_provider?: string;
+  llm_model?: string;
+  gemini_configured?: boolean;
+  tts_provider?: string;
+  voice_id: string | null;
   agent_id: string | null;
   model_id: string;
   tts_status: string;
@@ -43,9 +45,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   language,
   setLanguage,
 }) => {
-  const [speechRate, setSpeechRate] = useState(1.0);
-  const [speechPitch, setSpeechPitch] = useState(1.0);
-  const [preferAgentSdk, setPreferAgentSdk] = useState(true);
   const [micDevices, setMicDevices] = useState<AudioInputOption[]>([]);
   const [selectedMic, setSelectedMic] = useState("");
   const [micLevel, setMicLevel] = useState(0);
@@ -64,10 +63,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     let active = true;
 
     const timer = window.setTimeout(() => {
-      const prefs = getStoredVoicePrefs();
-      setSpeechRate(prefs.speechRate);
-      setSpeechPitch(prefs.speechPitch);
-      setPreferAgentSdk(prefs.preferAgentSdk);
       setSelectedMic(getSelectedMicDeviceId());
       setLoadingVerify(true);
 
@@ -129,34 +124,34 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     voiceAudioEngine.unlockAudio();
     const epoch = generation.current;
     setIsTestingVoice(true);
-    setTestStatus("Synthesizing speech...");
+    setTestStatus("Synthesizing custom ElevenLabs voice...");
     try {
       const sampleText =
         language === "ml"
-          ? "നമസ്കാരം! AWY വോയ്‌സ് അസിസ്റ്റന്റ് സജീവമാണ്."
-          : "Hello! AWY voice assistant is online and grounded in verified vehicle data.";
+          ? "നമസ്കാരം, ഞാൻ AWY, നിങ്ങളുടെ സ്വകാര്യ ഓട്ടോമോട്ടീവ് സഹായിയാണ്. ഇന്ന് എങ്ങനെ സഹായിക്കാം?"
+          : "Hello, I am AWY, your personal automotive companion. How can I help you today?";
 
       const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/tts`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: sampleText,
-          voice_id: diagnostics?.voice_id,
-          model_id: diagnostics?.model_id,
+          voice_id: diagnostics?.voice_id || undefined,
+          model_id: diagnostics?.model_id || undefined,
         }),
       });
 
       const json = await res.json();
       if (generation.current !== epoch) return;
       const payload = json.data || {};
-      if (payload.audio_base64) {
+      if (payload.audio_base64 && payload.provider === "elevenlabs") {
         const played = await voiceAudioEngine.playBase64Audio(
           payload.audio_base64,
           payload.content_type || "audio/mpeg",
           {
             onEnded: () => {
               setIsTestingVoice(false);
-              setTestStatus(`Played via ElevenLabs (${payload.latency_ms} ms)`);
+              setTestStatus(`Played via ElevenLabs custom voice (${payload.latency_ms} ms)`);
             },
             onError: (reason) => {
               setIsTestingVoice(false);
@@ -170,29 +165,12 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
         return;
       }
 
-      const fallbackOk = voiceAudioEngine.speakBrowserFallback(
-        sampleText,
-        language,
-        speechRate,
-        speechPitch,
-        {
-          onStart: () => setTestStatus(`Provider ${payload.provider_status || "unavailable"} — speaking via browser engine`),
-          onEnd: () => {
-            setIsTestingVoice(false);
-            setTestStatus(
-              `Played via browser speech (${payload.provider_status || "unconfigured"}: ${payload.error_detail || "check ElevenLabs quota"})`
-            );
-          },
-          onError: (reason) => {
-            setIsTestingVoice(false);
-            setTestStatus(reason);
-          },
-        }
+      setIsTestingVoice(false);
+      setTestStatus(
+        `ElevenLabs custom voice unavailable (${payload.provider_status || "unconfigured"}): ${
+          payload.error_detail || payload.message || "Check ElevenLabs API key and credits. No fallback voice played."
+        }`
       );
-      if (!fallbackOk) {
-        setIsTestingVoice(false);
-        setTestStatus(payload.error_detail || "No speech output available on this browser.");
-      }
     } catch {
       setIsTestingVoice(false);
       setTestStatus("Failed to reach AWY backend voice service.");
@@ -201,11 +179,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
 
   const handleSave = () => {
     setSelectedMicDeviceId(selectedMic);
-    saveStoredVoicePrefs({
-      speechRate,
-      speechPitch,
-      preferAgentSdk,
-    });
     micMonitorRef.current?.stop();
     micMonitorRef.current = null;
     setMicTesting(false);
@@ -239,20 +212,20 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
           {/* Live ElevenLabs Provider Status */}
           <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-900">ElevenLabs Provider Diagnostics</span>
+              <span className="font-bold text-slate-900">Gemini + ElevenLabs Pipeline</span>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                  diagnostics?.ready_for_tts && diagnostics?.ready_for_agent_sdk
+                  diagnostics?.ready_for_tts
                     ? "bg-emerald-100 text-emerald-800"
                     : "bg-amber-100 text-amber-800"
                 }`}
               >
                 {loadingVerify
                   ? "Verifying..."
-                  : diagnostics?.ready_for_tts && diagnostics?.ready_for_agent_sdk
-                    ? "Agent SDK + TTS Active"
+                  : diagnostics?.ready_for_tts
+                    ? "ElevenLabs Custom Voice Active"
                     : diagnostics?.configured
-                      ? `Fallback Active (${diagnostics.tts_status})`
+                      ? `TTS Unavailable (${diagnostics.tts_status})`
                       : "Unconfigured"}
               </span>
             </div>
@@ -260,20 +233,28 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             {diagnostics && (
               <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-600">
                 <div>
-                  <span className="font-semibold text-slate-800">Voice:</span>{" "}
-                  <span className="font-mono">{diagnostics.voice_id}</span>
+                  <span className="font-semibold text-slate-800">LLM:</span>{" "}
+                  <span className="font-mono">{diagnostics.llm_provider || "gemini"} ({diagnostics.llm_model || "gemini-2.5-flash"})</span>
                 </div>
                 <div>
-                  <span className="font-semibold text-slate-800">Model:</span>{" "}
+                  <span className="font-semibold text-slate-800">TTS:</span>{" "}
+                  <span className="font-mono">{diagnostics.tts_provider || "elevenlabs"}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-800">Voice ID:</span>{" "}
+                  <span className="font-mono">{diagnostics.voice_id || "missing"}</span>
+                </div>
+                <div>
+                  <span className="font-semibold text-slate-800">Model ID:</span>{" "}
                   <span className="font-mono">{diagnostics.model_id}</span>
                 </div>
                 <div>
-                  <span className="font-semibold text-slate-800">Agent:</span>{" "}
-                  <span className="font-mono">{diagnostics.agent_id || "—"}</span>
+                  <span className="font-semibold text-slate-800">TTS Status:</span>{" "}
+                  {diagnostics.tts_status}
                 </div>
                 <div>
-                  <span className="font-semibold text-slate-800">TTS / ConvAI:</span>{" "}
-                  {diagnostics.tts_status} / {diagnostics.convai_status}
+                  <span className="font-semibold text-slate-800">Voice Check:</span>{" "}
+                  {diagnostics.voice_status}
                 </div>
               </div>
             )}
@@ -283,21 +264,16 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             )}
 
             <div className="flex items-center justify-between border-t border-slate-200 pt-2">
-              <label className="flex items-center gap-2 text-[11px] font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={preferAgentSdk}
-                  onChange={(e) => setPreferAgentSdk(e.target.checked)}
-                />
-                Prefer ElevenLabs Live Agent SDK when available
-              </label>
+              <span className="text-[11px] text-slate-500">
+                Strict ElevenLabs TTS mode (no silent browser voice fallback)
+              </span>
               <button
                 type="button"
                 onClick={() => void handleTestVoice()}
                 disabled={isTestingVoice}
                 className="rounded-xl bg-indigo-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
               >
-                {isTestingVoice ? "Speaking..." : "Test Speaker Output"}
+                {isTestingVoice ? "Speaking..." : "Test Custom Voice"}
               </button>
             </div>
             {testStatus && <p className="text-[11px] font-medium text-indigo-700">{testStatus}</p>}
@@ -373,40 +349,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
               >
                 മലയാളം (Malayalam)
               </button>
-            </div>
-          </div>
-
-          {/* Rate & Pitch Sliders */}
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="font-semibold text-slate-800">Speaking Rate</label>
-                <span className="text-slate-500">{speechRate.toFixed(1)}x</span>
-              </div>
-              <input
-                type="range"
-                min="0.7"
-                max="1.5"
-                step="0.1"
-                value={speechRate}
-                onChange={(e) => setSpeechRate(parseFloat(e.target.value))}
-                className="w-full accent-indigo-600"
-              />
-            </div>
-            <div>
-              <div className="mb-1 flex items-center justify-between">
-                <label className="font-semibold text-slate-800">Pitch</label>
-                <span className="text-slate-500">{speechPitch.toFixed(1)}</span>
-              </div>
-              <input
-                type="range"
-                min="0.8"
-                max="1.2"
-                step="0.05"
-                value={speechPitch}
-                onChange={(e) => setSpeechPitch(parseFloat(e.target.value))}
-                className="w-full accent-indigo-600"
-              />
             </div>
           </div>
         </div>

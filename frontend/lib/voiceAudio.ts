@@ -19,12 +19,11 @@ const VOICE_PREFS_STORAGE_KEY = "awy_voice_prefs";
 export interface StoredVoicePrefs {
   speechRate: number;
   speechPitch: number;
-  preferAgentSdk: boolean;
 }
 
 export function getStoredVoicePrefs(): StoredVoicePrefs {
   if (typeof window === "undefined") {
-    return { speechRate: 1.0, speechPitch: 1.0, preferAgentSdk: false };
+    return { speechRate: 1.0, speechPitch: 1.0 };
   }
   try {
     const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY);
@@ -33,13 +32,12 @@ export function getStoredVoicePrefs(): StoredVoicePrefs {
       return {
         speechRate: Number(parsed.speechRate) || 1.0,
         speechPitch: Number(parsed.speechPitch) || 1.0,
-        preferAgentSdk: parsed.preferAgentSdk === true,
       };
     }
   } catch {
     // ignore corrupt storage
   }
-  return { speechRate: 1.0, speechPitch: 1.0, preferAgentSdk: false };
+  return { speechRate: 1.0, speechPitch: 1.0 };
 }
 
 export function saveStoredVoicePrefs(prefs: StoredVoicePrefs): void {
@@ -206,52 +204,6 @@ class SharedVoiceAudioEngine {
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to decode audio payload.";
       handlers.onError?.(msg);
-      return false;
-    }
-  }
-
-  speakBrowserFallback(
-    text: string,
-    language: "en" | "ml",
-    rate = 1.0,
-    pitch = 1.0,
-    handlers: {
-      onStart?: () => void;
-      onEnd?: () => void;
-      onError?: (reason: string) => void;
-    } = {}
-  ): boolean {
-    if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) {
-      return false;
-    }
-    try {
-      this.stopPlayback();
-      const current = this.generation;
-      const utterance = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices();
-      const targetPrefix = language === "ml" ? "ml" : "en-IN";
-      const matched =
-        voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix.toLowerCase())) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(language === "ml" ? "ml" : "en"));
-
-      if (matched) {
-        utterance.voice = matched;
-        utterance.lang = matched.lang;
-      } else {
-        utterance.lang = language === "ml" ? "ml-IN" : "en-IN";
-      }
-      utterance.rate = rate;
-      utterance.pitch = pitch;
-      utterance.onstart = () => { if (current === this.generation) handlers.onStart?.(); };
-      utterance.onend = () => { if (current === this.generation) handlers.onEnd?.(); };
-      utterance.onerror = (ev) => {
-        if (current !== this.generation) return;
-        handlers.onError?.(ev.error || "Browser speech synthesis failed.");
-      };
-      window.speechSynthesis.speak(utterance);
-      return true;
-    } catch {
-      handlers.onError?.("Browser speech synthesis is unavailable.");
       return false;
     }
   }

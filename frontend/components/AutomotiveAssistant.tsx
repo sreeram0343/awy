@@ -1,13 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Conversation, type MessagePayload, type Mode, type Status } from "@elevenlabs/client";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import {
   MicMonitorHandle,
   VoiceConnectionState,
   getSelectedMicDeviceId,
-  getStoredVoicePrefs,
   startMicLevelMonitor,
   voiceAudioEngine,
 } from "../lib/voiceAudio";
@@ -133,7 +131,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   const backendSessionIdRef = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
-  const agentConvRef = useRef<Conversation | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const micMonitorRef = useRef<MicMonitorHandle | null>(null);
   const isMutedRef = useRef(false);
@@ -151,9 +148,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   useEffect(() => {
     isMutedRef.current = isMuted;
-    if (agentConvRef.current && "setVolume" in agentConvRef.current) {
-      agentConvRef.current.setVolume({ volume: isMuted ? 0 : 1 });
-    }
   }, [isMuted]);
 
   useEffect(() => {
@@ -193,17 +187,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     setMicLevel(0);
   }, []);
 
-  const closeAgentConversation = useCallback(async () => {
-    if (agentConvRef.current) {
-      try {
-        await agentConvRef.current.endSession();
-      } catch {
-        // ignore cleanup failure
-      }
-      agentConvRef.current = null;
-    }
-  }, []);
-
   useEffect(() => {
     return () => {
       active.current = false;
@@ -214,13 +197,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       }
       voiceAudioEngine.stopPlayback();
       stopMicrophoneCapture();
-      void closeAgentConversation();
       if (wsRef.current) {
         wsRef.current.close();
         wsRef.current = null;
       }
     };
-  }, [closeAgentConversation, stopMicrophoneCapture]);
+  }, [stopMicrophoneCapture]);
 
   const speakResponseText = useCallback(
     async (
@@ -238,63 +220,79 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       }
 
       playing.current = true;
-      const prefs = getStoredVoicePrefs();
+      stopMicrophoneCapture();
+
       if (audioB64 && provider === "elevenlabs") {
         setVoiceState("Speaking");
-        setActivityDetail(`ElevenLabs (${providerStatus || "ok"})`);
+        setActivityDetail("ElevenLabs Custom Voice");
         const ok = await voiceAudioEngine.playBase64Audio(
           audioB64,
           contentType || "audio/mpeg",
           {
-            onPlay: () => setVoiceState("Speaking"),
+            onPlay: () => {
+              if (generation.current === epoch) setVoiceState("Speaking");
+            },
             onEnded: () => {
+              if (generation.current !== epoch) return;
               setActivityDetail(null);
               finishPlayback();
             },
             onError: (reason) => {
               if (generation.current !== epoch) return;
-              setProviderNotice(`ElevenLabs audio playback issue (${reason}); using browser speech.`);
+              setProviderNotice(`ElevenLabs audio playback issue: ${reason}`);
+              setActivityDetail(null);
+              finishPlayback();
             },
           }
         );
         if (ok) return;
       }
 
-      if (providerStatus && providerStatus !== "ok" && providerStatus !== "unconfigured") {
+      if (provider !== "muted") {
+        const reason = errorDetail || `ElevenLabs TTS unavailable (${providerStatus || "unconfigured"})`;
         setProviderNotice(
-          `ElevenLabs TTS fallback (${providerStatus}): ${errorDetail || "speaking via browser voice."}`
+          `${reason} Response displayed as text without substituting a fallback voice.`
         );
       }
-
-      setVoiceState("Speaking");
-      const spoke = voiceAudioEngine.speakBrowserFallback(
-        text,
-        languageRef.current,
-        prefs.speechRate,
-        prefs.speechPitch,
-        {
-          onStart: () => {
-            setVoiceState("Speaking");
-            setActivityDetail("Browser Voice Fallback");
-          },
-          onEnd: () => {
-            setActivityDetail(null);
-            finishPlayback();
-          },
-          onError: () => {
-          if (generation.current !== epoch) return;
-            setActivityDetail(null);
-            finishPlayback();
-          },
-        }
-      );
-      if (!spoke) {
-        setActivityDetail(null);
-        finishPlayback();
-      }
+      setActivityDetail(null);
+      finishPlayback();
     },
-    [finishPlayback]
+    [finishPlayback, stopMicrophoneCapture]
   );
+
+  const handleReplaySpeech = async (text: string) => {
+    if (!text.trim()) return;
+    const epoch = ++generation.current;
+    voiceAudioEngine.unlockAudio();
+    voiceAudioEngine.stopPlayback();
+    setVoiceError(null);
+    setProviderNotice(null);
+    setVoiceState("Thinking");
+    setActivityDetail("Synthesizing custom voice");
+    try {
+      const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/tts`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      const json = await res.json();
+      if (generation.current !== epoch) return;
+      const d = json.data || {};
+      await speakResponseText(
+        text,
+        d.audio_base64,
+        d.provider,
+        d.content_type,
+        d.provider_status,
+        d.error_detail
+      );
+    } catch {
+      if (generation.current !== epoch) return;
+      setVoiceState("Error");
+      setActivityDetail(null);
+      setProviderNotice("Unable to synthesize custom ElevenLabs voice right now.");
+    }
+  };
 
   const ensureBackendSessionId = useCallback(async (): Promise<string> => {
     if (backendSessionIdRef.current) return backendSessionIdRef.current;
@@ -513,11 +511,9 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       const trimmed = rawText.trim();
       if (!trimmed || pending.current) return;
       const epoch = generation.current;
-      if (!agentConvRef.current) {
-        pending.current = true;
-        stopMicrophoneCapture();
-        voiceAudioEngine.stopPlayback();
-      }
+      pending.current = true;
+      stopMicrophoneCapture();
+      voiceAudioEngine.stopPlayback();
 
       voiceAudioEngine.unlockAudio();
       setVoiceError(null);
@@ -528,17 +524,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         text: trimmed,
         timestamp: new Date().toISOString(),
       });
-
-      if (agentConvRef.current) {
-        setVoiceState("Thinking");
-        setActivityDetail("ElevenLabs Live Agent");
-        try {
-          agentConvRef.current.sendUserMessage(trimmed);
-          return;
-        } catch {
-          // Fall through cleanly if agent session closed
-        }
-      }
 
       const ws = wsRef.current;
       const linkedCustomerId =
@@ -597,121 +582,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     return () => window.clearTimeout(timer);
   }, [externalPrompt, onClearExternalPrompt, sendQuery]);
 
-  const tryStartElevenLabsAgentSdk = async (selectedMic: string): Promise<boolean> => {
-    const epoch = generation.current;
-    try {
-      const sessRes = await fetch(`${API_V1_BASE}/voice/elevenlabs/session`, {
-        method: "POST",
-      });
-      if (!sessRes.ok) return false;
-      const sessJson = await sessRes.json();
-      const sessData = sessJson.data || {};
-      const conversationToken: string | undefined = sessData.conversation_token || undefined;
-      const signedUrl: string | undefined = sessData.signed_url || undefined;
-
-      if (!conversationToken && !signedUrl) {
-        setProviderNotice(
-          `ElevenLabs Live Agent unavailable (${sessData.provider_status || "unconfigured"}); active on AWY real-time voice pipeline.`
-        );
-        return false;
-      }
-
-      const sid = await ensureBackendSessionId();
-      if (epoch !== generation.current) return false;
-      const commonCallbacks = {
-        inputDeviceId: selectedMic || undefined,
-        onStatusChange: ({ status }: { status: Status }) => {
-          if (generation.current !== epoch) return;
-          if (status === "connecting") setVoiceState("Connecting");
-          else if (status === "connected") {
-            setVoiceState("Listening");
-            setActivityDetail("ElevenLabs Live Agent");
-          } else if (status === "disconnected" || status === "disconnecting") {
-            setVoiceState("Disconnected");
-            setActivityDetail(null);
-          }
-        },
-        onModeChange: ({ mode }: { mode: Mode }) => {
-          if (generation.current !== epoch) return;
-          setVoiceState(mode === "speaking" ? "Speaking" : "Listening");
-        },
-        onMessage: (payload: MessagePayload) => {
-          if (generation.current !== epoch) return;
-          if (!payload?.message?.trim()) return;
-          onAppendTurn({
-            id: nextId(payload.role === "user" ? "u" : "a"),
-            sender: payload.role === "user" ? "user" : "assistant",
-            text: payload.message,
-            timestamp: new Date().toISOString(),
-          });
-        },
-        onError: (errMsg: string) => {
-          if (generation.current !== epoch) return;
-          setVoiceError(errMsg || "ElevenLabs Live Agent error.");
-          setVoiceState("Error");
-        },
-        onDisconnect: () => {
-          if (generation.current !== epoch) return;
-          agentConvRef.current = null;
-          setVoiceState("Disconnected");
-          setActivityDetail(null);
-        },
-        clientTools: {
-          query_awy_assistant: async (params: { query?: string; text?: string }) => {
-            const q = String(params?.query || params?.text || "").trim();
-            if (!q) return "No query provided.";
-            const linkedCustomerId =
-              typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
-            const r = await fetch(`${API_V1_BASE}/voice/agent-tool`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                session_id: sid,
-                text: q,
-                language: languageRef.current,
-                customer_id: linkedCustomerId || null,
-              }),
-            });
-            const j = await r.json();
-            const d = j.data || {};
-            if (Array.isArray(d.recommended_vehicles) && d.recommended_vehicles.length > 0) {
-              onAppendTurn({
-                id: nextId("a"),
-                sender: "assistant",
-                text: d.response_text || "Verified catalog matches:",
-                timestamp: new Date().toISOString(),
-                vehicles: d.recommended_vehicles,
-                intent: d.session_memory?.user_intent,
-              });
-            }
-            return d.response_text || "Completed via AWY.";
-          },
-        },
-      };
-
-      const conv = conversationToken
-        ? await Conversation.startSession({
-            conversationToken,
-            connectionType: "webrtc",
-            ...commonCallbacks,
-          })
-        : await Conversation.startSession({
-            signedUrl: signedUrl!,
-            connectionType: "websocket",
-            ...commonCallbacks,
-          });
-
-      if (epoch !== generation.current) { await conv.endSession(); return false; }
-      agentConvRef.current = conv;
-      setVoiceState("Listening");
-      setActivityDetail("ElevenLabs Live Agent");
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
-  const startVoiceCapture = async (resuming = false) => {
+  const startVoiceCapture = async () => {
     const epoch = ++generation.current;
     active.current = true;
     voiceAudioEngine.unlockAudio();
@@ -722,18 +593,11 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
     if (typeof window === "undefined") return;
     const selectedMic = getSelectedMicDeviceId();
-    const prefs = getStoredVoicePrefs();
 
     setVoiceState("Connecting");
     setActivityDetail("Initializing audio");
 
-    // 1. Attempt ElevenLabs Live Agent SDK (@elevenlabs/client) when enabled & authorized
-    if (!resuming && prefs.preferAgentSdk) {
-      const startedSdk = await tryStartElevenLabsAgentSdk(selectedMic);
-      if (startedSdk || epoch !== generation.current) return;
-    }
-
-    // 2. AWY Real-Time Pipeline: Mic Monitor + SpeechRecognition + Bidirectional WebSocket
+    // AWY Authoritative Pipeline: Microphone -> SpeechRecognition -> AWY Orchestration (LangGraph + Gemini) -> ElevenLabs TTS
     if (!navigator.mediaDevices?.getUserMedia) {
       setVoiceError("Microphone access is unavailable in this browser context. Use text input below.");
       setVoiceState("Error");
@@ -842,7 +706,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     resume.current = () => {
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = window.setTimeout(() => {
-        if (active.current && !pending.current && !recognitionRef.current) void startVoiceCapture(true);
+        if (active.current && !pending.current && !recognitionRef.current) void startVoiceCapture();
       }, 300);
     };
   });
@@ -857,7 +721,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
     voiceAudioEngine.stopPlayback();
     stopMicrophoneCapture();
-    void closeAgentConversation();
     const ws = wsRef.current;
     wsRef.current = null;
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "interrupt" }));
@@ -952,7 +815,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             type="button"
             onClick={() => {
               setIsMuted((prev) => !prev);
-              if (!isMuted && voiceState === "Speaking" && !agentConvRef.current) {
+              if (!isMuted && voiceState === "Speaking") {
                 voiceAudioEngine.stopPlayback();
                 finishPlayback();
               }
@@ -1073,7 +936,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                       <span className="flex items-center space-x-2">
                         <button
                           type="button"
-                          onClick={() => void speakResponseText(turn.text)}
+                          onClick={() => void handleReplaySpeech(turn.text)}
                           className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100"
                         >
                           Replay Speech
