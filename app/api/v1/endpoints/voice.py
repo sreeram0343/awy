@@ -19,6 +19,7 @@ from app.schemas.voice import (
     VoiceSessionResponse,
     VoiceTextRequest,
     VoiceTextResponse,
+    VoiceTranscribeRequest,
     FeedbackCreate,
     ToolExecutionTrace,
     ElevenLabsTTSRequest,
@@ -141,6 +142,43 @@ async def create_voice_session(payload: VoiceSessionCreate):
         status="ready"
     )
     return APIEnvelope[VoiceSessionResponse](data=resp)
+
+
+@router.post("/transcribe", response_model=APIEnvelope[Dict[str, Any]])
+async def transcribe_voice_audio(payload: VoiceTranscribeRequest):
+    """
+    High-fidelity speech-to-text endpoint for single-stream browser MediaRecorder audio.
+    Respects user-selected microphone quality at native sample rates without dual-capture clashes.
+    """
+    try:
+        audio_bytes = base64.b64decode(payload.audio_base64, validate=True)
+    except Exception:
+        raise HTTPException(422, "Invalid base64 audio payload.") from None
+
+    if len(audio_bytes) < 256:
+        return APIEnvelope[Dict[str, Any]](data={"transcript": "", "language": payload.language, "latency_ms": 0.0, "provider": "gemini"})
+    if len(audio_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Audio recording exceeds 5 MB limit.")
+
+    try:
+        transcript, latency = await voice_service.transcribe_audio(
+            audio_bytes=audio_bytes,
+            mime_type=payload.mime_type,
+            language=payload.language,
+        )
+        return APIEnvelope[Dict[str, Any]](
+            data={
+                "transcript": transcript,
+                "language": payload.language,
+                "latency_ms": latency,
+                "provider": settings.LLM_PROVIDER,
+            }
+        )
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except Exception as exc:
+        logger.warning("voice.transcribe.failed kind=%s", type(exc).__name__)
+        raise HTTPException(502, "Speech transcription failed. Please retry or use text input.") from None
 
 
 @router.post("/text", response_model=APIEnvelope[VoiceTextResponse])

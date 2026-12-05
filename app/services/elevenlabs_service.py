@@ -9,14 +9,21 @@ from app.core.logging import logger
 def _extract_elevenlabs_error(response: httpx.Response) -> Tuple[str, str]:
     """Extracts a normalized non-secret error code and short safe description from ElevenLabs HTTP errors."""
     code = f"http_{response.status_code}"
+    detail_msg = ""
     try:
-        value = response.json()["detail"]["status"]
+        detail = response.json()["detail"]
+        value = detail.get("status")
         if value in ("quota_exceeded", "missing_permissions", "invalid_api_key",
                      "voice_not_found", "model_not_found", "rate_limit_exceeded"):
             code = value
-    except (ValueError, KeyError, TypeError):
+        raw_msg = str(detail.get("message") or "")
+        if "quota of 0" in raw_msg.lower():
+            detail_msg = "ElevenLabs API key has a 0-credit quota cap (0 credits allocated to this key). Raise the key credit limit or replace ELEVENLABS_API_KEY in .env."
+        elif value == "quota_exceeded":
+            detail_msg = "ElevenLabs account or key credits exhausted (quota_exceeded)."
+    except (ValueError, KeyError, TypeError, AttributeError):
         pass
-    return code, f"ElevenLabs request failed ({code})."
+    return code, detail_msg or f"ElevenLabs request failed ({code})."
 
 
 class ElevenLabsService:

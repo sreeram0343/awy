@@ -312,3 +312,28 @@ def test_ws_interruption_muted_synthesis_and_session_cleanup():
         assert ws.receive_json()["state"] == "ended"
 
     assert voice_service.get_session(sid) is None
+
+
+@pytest.mark.asyncio
+async def test_voice_transcribe_endpoint_and_fallback_behavior(monkeypatch):
+    audio_sample = base64.b64encode(b"RIFF" + b"\x00" * 512).decode("ascii")
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        unconf = await ac.post(
+            "/api/v1/voice/transcribe",
+            json={"audio_base64": audio_sample, "mime_type": "audio/webm", "language": "en"},
+        )
+        assert unconf.status_code == 503
+
+        async def fake_transcribe(audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"):
+            assert len(audio_bytes) > 256
+            assert language == "en"
+            return "Find me an SUV under 15 lakhs", 42.5
+
+        monkeypatch.setattr(voice_service, "transcribe_audio", fake_transcribe)
+        ok = await ac.post(
+            "/api/v1/voice/transcribe",
+            json={"audio_base64": audio_sample, "mime_type": "audio/webm;codecs=opus", "language": "en"},
+        )
+        assert ok.status_code == 200
+        assert ok.json()["data"]["transcript"] == "Find me an SUV under 15 lakhs"

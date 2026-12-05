@@ -28,6 +28,12 @@ class VoiceTextRequest(BaseModel):
     consent_given: bool = Field(False, strict=True)
 
 
+class VoiceTranscribeRequest(BaseModel):
+    audio_base64: str = Field(min_length=8, max_length=7_000_000)
+    mime_type: str = Field(default="audio/webm", max_length=128)
+    language: Literal["en", "ml"] = "en"
+
+
 class ToolExecutionTrace(BaseModel):
     tool_name: str
     status: str = "success"

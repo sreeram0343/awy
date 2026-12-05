@@ -161,6 +161,48 @@ class VoiceService:
         )
         return audio_bytes, mime, provider, latency
 
+    async def transcribe_audio(
+        self, audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"
+    ) -> Tuple[str, float]:
+        """
+        Transcribes recorded customer speech using Gemini multimodal audio understanding.
+        Returns (transcript, latency_ms). Raises RuntimeError if Gemini is unavailable.
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            raise RuntimeError("Gemini audio transcription unavailable (GEMINI_API_KEY not configured).")
+
+        start_time = time.time()
+        clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
+        if clean_mime not in {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/aac"}:
+            clean_mime = "audio/webm"
+
+        lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
+        prompt = (
+            f"Transcribe the spoken human speech verbatim in {lang_hint}. "
+            "Output ONLY the transcribed words with punctuation, no labels or commentary. "
+            "If the audio contains only silence, static, or background noise with no intelligible speech, output exactly: __EMPTY__"
+        )
+        response = await asyncio.wait_for(
+            self.gemini_client.aio.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=[
+                    genai_types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+                    prompt,
+                ],
+                config=genai_types.GenerateContentConfig(
+                    temperature=0.0,
+                    max_output_tokens=256,
+                ),
+            ),
+            timeout=15,
+        )
+        latency = round((time.time() - start_time) * 1000, 2)
+        raw = (response.text or "").strip() if response else ""
+        if not raw or "__EMPTY__" in raw or raw in {"00:00", "0:00", "[silence]", "(silence)"}:
+            return "", latency
+        logger.info("gemini.stt.success mime=%s bytes=%d chars=%d latency_ms=%.2f", clean_mime, len(audio_bytes), len(raw), latency)
+        return raw, latency
+
     async def refine_orchestrated_reply_with_gemini(
         self,
         user_text: str,

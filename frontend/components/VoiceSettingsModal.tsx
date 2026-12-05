@@ -5,10 +5,12 @@ import { API_V1_BASE } from "../lib/api";
 import {
   AudioInputOption,
   MicMonitorHandle,
+  VoiceRecorderHandle,
   getSelectedMicDeviceId,
   listAudioInputs,
   setSelectedMicDeviceId,
   startMicLevelMonitor,
+  startVoiceRecorder,
   voiceAudioEngine,
 } from "../lib/voiceAudio";
 
@@ -57,6 +59,8 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
 
   const generation = useRef(0);
   const micMonitorRef = useRef<MicMonitorHandle | null>(null);
+  const loopRecorderRef = useRef<VoiceRecorderHandle | null>(null);
+  const [isLoopbackTesting, setIsLoopbackTesting] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -89,9 +93,75 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
       window.clearTimeout(timer);
       micMonitorRef.current?.stop();
       micMonitorRef.current = null;
+      loopRecorderRef.current?.cancel();
+      loopRecorderRef.current = null;
       setMicTesting(false);
+      setIsLoopbackTesting(false);
     };
   }, [isOpen]);
+
+  const handleLoopbackMicTest = async () => {
+    if (isLoopbackTesting) {
+      loopRecorderRef.current?.stopAndSubmit();
+      return;
+    }
+    micMonitorRef.current?.stop();
+    micMonitorRef.current = null;
+    setMicTesting(false);
+    voiceAudioEngine.stopPlayback();
+    voiceAudioEngine.unlockAudio();
+
+    const epoch = ++generation.current;
+    setIsLoopbackTesting(true);
+    setTestStatus("Recording 3s microphone sample — speak normally...");
+    try {
+      const rec = await startVoiceRecorder(
+        selectedMic || undefined,
+        {
+          onLevel: (lvl) => {
+            if (generation.current === epoch) setMicLevel(lvl);
+          },
+          onError: (msg) => {
+            if (generation.current !== epoch) return;
+            setIsLoopbackTesting(false);
+            setTestStatus(msg);
+          },
+          onComplete: async (clip) => {
+            if (generation.current !== epoch) return;
+            loopRecorderRef.current = null;
+            setMicLevel(0);
+            if (clip.peakLevel < 2) {
+              setIsLoopbackTesting(false);
+              setTestStatus("Mic recorded silence (peak < 2%). Check input device selection or mic mute switch.");
+              return;
+            }
+            setTestStatus(`Playing back ${(clip.durationMs / 1000).toFixed(1)}s mic recording (peak ${clip.peakLevel}%)...`);
+            await voiceAudioEngine.playBase64Audio(clip.base64, clip.mimeType, {
+              onEnded: () => {
+                if (generation.current !== epoch) return;
+                setIsLoopbackTesting(false);
+                setTestStatus(`Mic playback verified cleanly (peak ${clip.peakLevel}%).`);
+              },
+              onError: (err) => {
+                if (generation.current !== epoch) return;
+                setIsLoopbackTesting(false);
+                setTestStatus(err);
+              },
+            });
+          },
+        },
+        { maxDurationMs: 3200, silenceStopMs: 3200, idleTimeoutMs: 3200 }
+      );
+      if (generation.current !== epoch) {
+        rec.cancel();
+        return;
+      }
+      loopRecorderRef.current = rec;
+    } catch {
+      setIsLoopbackTesting(false);
+      setTestStatus("Microphone permission denied or hardware unavailable.");
+    }
+  };
 
   const handleToggleMicTest = async () => {
     if (micTesting) {
@@ -181,7 +251,10 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
     setSelectedMicDeviceId(selectedMic);
     micMonitorRef.current?.stop();
     micMonitorRef.current = null;
+    loopRecorderRef.current?.cancel();
+    loopRecorderRef.current = null;
     setMicTesting(false);
+    setIsLoopbackTesting(false);
     onClose();
   };
 
@@ -283,17 +356,30 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
           <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
             <div className="flex items-center justify-between">
               <label className="font-semibold text-slate-800">Microphone Input Device</label>
-              <button
-                type="button"
-                onClick={() => void handleToggleMicTest()}
-                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                  micTesting
-                    ? "bg-rose-600 text-white"
-                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                }`}
-              >
-                {micTesting ? "Stop Mic Test" : "Test Microphone"}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleLoopbackMicTest()}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                    isLoopbackTesting
+                      ? "bg-emerald-600 text-white"
+                      : "border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  }`}
+                >
+                  {isLoopbackTesting ? "Recording 3s..." : "Record & Play Mic"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleMicTest()}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                    micTesting
+                      ? "bg-rose-600 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  {micTesting ? "Stop Meter" : "Level Meter"}
+                </button>
+              </div>
             </div>
 
             <select

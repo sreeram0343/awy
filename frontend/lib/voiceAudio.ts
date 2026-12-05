@@ -216,26 +216,48 @@ export interface MicMonitorHandle {
   stop: () => void;
 }
 
-export async function startMicLevelMonitor(
-  deviceId: string | undefined,
-  onLevel: (percent: number) => void,
-  onSilenceTimeout?: () => void,
-  silenceThresholdMs = 9000
-): Promise<MicMonitorHandle> {
-  const constraints: MediaStreamConstraints = {
-    audio: {
-      ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-      channelCount: 1,
-      sampleRate: 16000,
-    },
+export interface RecordedSpeechClip {
+  base64: string;
+  mimeType: string;
+  peakLevel: number;
+  durationMs: number;
+}
+
+export interface VoiceRecorderHandle {
+  stopAndSubmit: () => void;
+  cancel: () => void;
+}
+
+async function openHighQualityMicStream(deviceId?: string): Promise<MediaStream> {
+  const baseAudio: MediaTrackConstraints = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
   };
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: deviceId ? { ...baseAudio, deviceId: { ideal: deviceId } } : baseAudio,
+    });
+  } catch {
+    return await navigator.mediaDevices.getUserMedia({ audio: true });
+  }
+}
 
-  const stream = await navigator.mediaDevices.getUserMedia(constraints);
-  voiceAudioEngine.unlockAudio();
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return window.btoa(binary);
+}
 
+function attachRmsAnalyser(
+  stream: MediaStream,
+  onLevel: (percent: number, peak: number) => void
+): () => void {
   const Ctx =
     window.AudioContext ||
     (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -243,17 +265,17 @@ export async function startMicLevelMonitor(
   let analyser: AnalyserNode | null = null;
   let source: MediaStreamAudioSourceNode | null = null;
   let rafId = 0;
-  let lastSpeechAt = Date.now();
   let stopped = false;
+  let peakLevel = 0;
 
   if (Ctx) {
     const ctx = voiceAudioEngine.getAudioContext() || new Ctx();
     if (ctx.state === "suspended") {
-      await ctx.resume().catch(() => {});
+      void ctx.resume().catch(() => {});
     }
     source = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
-    analyser.fftSize = 512;
+    analyser.fftSize = 1024;
     source.connect(analyser);
 
     const buffer = new Uint8Array(analyser.fftSize);
@@ -267,31 +289,166 @@ export async function startMicLevelMonitor(
       }
       const rms = Math.sqrt(sumSquares / buffer.length);
       const pct = Math.min(100, Math.round(rms * 420));
-      onLevel(pct);
-      if (pct >= 4) {
-        lastSpeechAt = Date.now();
-      } else if (onSilenceTimeout && Date.now() - lastSpeechAt > silenceThresholdMs) {
-        onSilenceTimeout();
-        return;
-      }
+      if (pct > peakLevel) peakLevel = pct;
+      onLevel(pct, peakLevel);
       rafId = window.requestAnimationFrame(tick);
     };
     rafId = window.requestAnimationFrame(tick);
   }
 
+  return () => {
+    stopped = true;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    try {
+      source?.disconnect();
+      analyser?.disconnect();
+    } catch {
+      // ignore
+    }
+    onLevel(0, peakLevel);
+  };
+}
+
+export async function startMicLevelMonitor(
+  deviceId: string | undefined,
+  onLevel: (percent: number) => void
+): Promise<MicMonitorHandle> {
+  const stream = await openHighQualityMicStream(deviceId);
+  voiceAudioEngine.unlockAudio();
+  const stopMeter = attachRmsAnalyser(stream, (pct) => onLevel(pct));
+
   return {
     stream,
     stop: () => {
-      stopped = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
+      stopMeter();
+      stream.getTracks().forEach((track) => track.stop());
+    },
+  };
+}
+
+/**
+ * Single-stream MediaRecorder + VAD capture using the browser's native sample rate
+ * (eliminating Bluetooth/Windows HFP 8-16kHz call-mode degradation and dual-mic clashes).
+ */
+export async function startVoiceRecorder(
+  deviceId: string | undefined,
+  callbacks: {
+    onLevel: (percent: number) => void;
+    onSpeechDetected?: () => void;
+    onComplete: (clip: RecordedSpeechClip) => void;
+    onError: (message: string) => void;
+  },
+  options: { maxDurationMs?: number; silenceStopMs?: number; idleTimeoutMs?: number } = {}
+): Promise<VoiceRecorderHandle> {
+  if (typeof MediaRecorder === "undefined") {
+    throw new Error("MediaRecorder unsupported");
+  }
+
+  const maxDurationMs = options.maxDurationMs ?? 18000;
+  const silenceStopMs = options.silenceStopMs ?? 1500;
+  const idleTimeoutMs = options.idleTimeoutMs ?? 9000;
+
+  const stream = await openHighQualityMicStream(deviceId);
+  voiceAudioEngine.unlockAudio();
+
+  const candidateTypes = [
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/mp4",
+  ];
+  const selectedMime = candidateTypes.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  const recorder = selectedMime
+    ? new MediaRecorder(stream, { mimeType: selectedMime, audioBitsPerSecond: 64000 })
+    : new MediaRecorder(stream, { audioBitsPerSecond: 64000 });
+
+  const chunks: Blob[] = [];
+  const startedAt = Date.now();
+  let peakLevel = 0;
+  let heardSpeech = false;
+  let lastSpeechAt = startedAt;
+  let cancelled = false;
+  let finishing = false;
+
+  const stopTracksAndTimers = () => {
+    window.clearInterval(vadTimer);
+    window.clearTimeout(maxTimer);
+    stopMeter();
+    stream.getTracks().forEach((t) => t.stop());
+  };
+
+  const stopMeter = attachRmsAnalyser(stream, (pct, peak) => {
+    peakLevel = Math.max(peakLevel, peak);
+    callbacks.onLevel(pct);
+    if (pct >= 4) {
+      if (!heardSpeech) {
+        heardSpeech = true;
+        callbacks.onSpeechDetected?.();
+      }
+      lastSpeechAt = Date.now();
+    }
+  });
+
+  const finalize = () => {
+    if (finishing || cancelled) return;
+    finishing = true;
+    try {
+      if (recorder.state === "recording") {
+        recorder.stop();
+      }
+    } catch {
+      stopTracksAndTimers();
+    }
+  };
+
+  const vadTimer = window.setInterval(() => {
+    const now = Date.now();
+    if (heardSpeech && now - lastSpeechAt >= silenceStopMs) {
+      finalize();
+    } else if (!heardSpeech && now - startedAt >= idleTimeoutMs) {
+      finalize();
+    }
+  }, 150);
+
+  const maxTimer = window.setTimeout(finalize, maxDurationMs);
+
+  recorder.ondataavailable = (evt) => {
+    if (evt.data && evt.data.size > 0) chunks.push(evt.data);
+  };
+
+  recorder.onerror = () => {
+    stopTracksAndTimers();
+    if (!cancelled) callbacks.onError("Audio recording hardware error occurred.");
+  };
+
+  recorder.onstop = () => {
+    stopTracksAndTimers();
+    if (cancelled) return;
+    const outMime = recorder.mimeType || selectedMime || "audio/webm";
+    const blob = new Blob(chunks, { type: outMime });
+    const durationMs = Date.now() - startedAt;
+    void blobToBase64(blob)
+      .then((base64) => {
+        callbacks.onComplete({ base64, mimeType: outMime, peakLevel, durationMs });
+      })
+      .catch(() => {
+        callbacks.onError("Failed to encode recorded audio.");
+      });
+  };
+
+  recorder.start(250);
+
+  return {
+    stopAndSubmit: () => finalize(),
+    cancel: () => {
+      cancelled = true;
+      finishing = true;
+      stopTracksAndTimers();
       try {
-        source?.disconnect();
-        analyser?.disconnect();
+        if (recorder.state !== "inactive") recorder.stop();
       } catch {
         // ignore
       }
-      stream.getTracks().forEach((track) => track.stop());
-      onLevel(0);
     },
   };
 }

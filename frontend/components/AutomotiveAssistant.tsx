@@ -5,8 +5,9 @@ import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import {
   MicMonitorHandle,
   VoiceConnectionState,
+  VoiceRecorderHandle,
   getSelectedMicDeviceId,
-  startMicLevelMonitor,
+  startVoiceRecorder,
   voiceAudioEngine,
 } from "../lib/voiceAudio";
 import { Vehicle, VehicleCard } from "./VehicleCard";
@@ -133,6 +134,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const wsRef = useRef<WebSocket | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const micMonitorRef = useRef<MicMonitorHandle | null>(null);
+  const recorderRef = useRef<VoiceRecorderHandle | null>(null);
+  const [isRecordingClip, setIsRecordingClip] = useState(false);
   const isMutedRef = useRef(false);
   const languageRef = useRef(language);
 
@@ -169,6 +172,11 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   }, []);
 
   const stopMicrophoneCapture = useCallback(() => {
+    if (recorderRef.current) {
+      recorderRef.current.cancel();
+      recorderRef.current = null;
+    }
+    setIsRecordingClip(false);
     if (recognitionRef.current) {
       try {
         const rec = recognitionRef.current;
@@ -582,83 +590,40 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     return () => window.clearTimeout(timer);
   }, [externalPrompt, onClearExternalPrompt, sendQuery]);
 
-  const startVoiceCapture = async () => {
-    const epoch = ++generation.current;
-    active.current = true;
-    voiceAudioEngine.unlockAudio();
-    setVoiceError(null);
-    setProviderNotice(null);
-    voiceAudioEngine.stopPlayback();
-    stopMicrophoneCapture();
-
-    if (typeof window === "undefined") return;
-    const selectedMic = getSelectedMicDeviceId();
-
-    setVoiceState("Connecting");
-    setActivityDetail("Initializing audio");
-
-    // AWY Authoritative Pipeline: Microphone -> SpeechRecognition -> AWY Orchestration (LangGraph + Gemini) -> ElevenLabs TTS
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setVoiceError("Microphone access is unavailable in this browser context. Use text input below.");
-      setVoiceState("Error");
-      setActivityDetail(null);
-      return;
-    }
-
-    let monitorHandle: MicMonitorHandle | null = null;
-    try {
-      await connectWebSocket();
-      if (epoch !== generation.current) return;
-      monitorHandle = await startMicLevelMonitor(selectedMic || undefined, setMicLevel);
-      if (epoch !== generation.current) { monitorHandle.stop(); return; }
-      micMonitorRef.current = monitorHandle;
-    } catch {
-      if (epoch !== generation.current) return;
-      setVoiceError("Microphone permission denied or device busy. Allow mic access or choose another device in Voice Config.");
-      setVoiceState("Error");
-      setActivityDetail(null);
-      return;
-    }
-
-
-
+  const startBrowserSpeechFallbackCapture = (epoch: number) => {
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
       stopMicrophoneCapture();
-      setVoiceError(
-        "Live browser SpeechRecognition API is unavailable in this browser (use Chrome/Edge or configure ElevenLabs Agent convai_write). You can type below."
-      );
+      setVoiceError("Audio recording and browser SpeechRecognition are unavailable. Use text input below.");
       setVoiceState("Disconnected");
       setActivityDetail(null);
       return;
     }
 
     const recognition = new SpeechRec();
-    recognition.lang = language === "ml" ? "ml-IN" : "en-IN";
+    recognition.lang = languageRef.current === "ml" ? "ml-IN" : "en-IN";
     recognition.interimResults = true;
     recognition.continuous = false;
-
     let finalCaptured = false;
 
     recognition.onstart = () => {
+      if (generation.current !== epoch) return;
       setVoiceState("Listening");
-      setActivityDetail("Microphone live");
+      setActivityDetail("Browser Speech Capture");
     };
 
     recognition.onresult = (event) => {
+      if (generation.current !== epoch) return;
       let interim = "";
       let finalText = "";
       for (let i = 0; i < event.results.length; i++) {
         const resItem = event.results[i];
         const piece = resItem?.[0]?.transcript || "";
-        if (resItem.isFinal) {
-          finalText += piece;
-        } else {
-          interim += piece;
-        }
+        if (resItem.isFinal) finalText += piece;
+        else interim += piece;
       }
       setInterimTranscript(interim.trim());
       if (finalText.trim()) {
@@ -674,12 +639,9 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
         setVoiceError("Microphone permission denied. Allow microphone access or type your message.");
         setVoiceState("Error");
-      } else if (ev?.error === "no-speech") {
-        setVoiceError("No speech detected. Check your selected mic in Voice Config or speak closer.");
-        finishPlayback();
       } else {
-        setVoiceError(`Voice capture stopped (${ev?.error || "interrupted"}). Retry or use text input.`);
-        setVoiceState("Disconnected");
+        setVoiceError(`Voice capture stopped (${ev?.error || "no-speech"}). Retry or use text input.`);
+        finishPlayback();
       }
       setActivityDetail(null);
     };
@@ -702,11 +664,131 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     }
   };
 
+  const startVoiceCapture = async () => {
+    const epoch = ++generation.current;
+    active.current = true;
+    voiceAudioEngine.unlockAudio();
+    setVoiceError(null);
+    setProviderNotice(null);
+    voiceAudioEngine.stopPlayback();
+    stopMicrophoneCapture();
+
+    if (typeof window === "undefined") return;
+    const selectedMic = getSelectedMicDeviceId();
+
+    setVoiceState("Connecting");
+    setActivityDetail("Connecting microphone");
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceError("Microphone access is unavailable in this browser context. Use text input below.");
+      setVoiceState("Error");
+      setActivityDetail(null);
+      return;
+    }
+
+    await connectWebSocket();
+    if (epoch !== generation.current) return;
+
+    // Single-stream native-rate MediaRecorder + Gemini transcription (respects selected mic deviceId without dual-capture clashes)
+    if (typeof MediaRecorder !== "undefined") {
+      try {
+        const recorder = await startVoiceRecorder(selectedMic || undefined, {
+          onLevel: (lvl) => {
+            if (generation.current === epoch) setMicLevel(lvl);
+          },
+          onSpeechDetected: () => {
+            if (generation.current === epoch) setActivityDetail("Recording speech");
+          },
+          onError: (msg) => {
+            if (generation.current !== epoch) return;
+            recorderRef.current = null;
+            setIsRecordingClip(false);
+            setVoiceError(msg);
+            setVoiceState("Error");
+            setActivityDetail(null);
+          },
+          onComplete: async (clip) => {
+            if (generation.current !== epoch) return;
+            recorderRef.current = null;
+            setIsRecordingClip(false);
+            setMicLevel(0);
+
+            if (clip.peakLevel < 2) {
+              setVoiceError("No speech detected on the selected microphone. Speak clearly or check Voice Config.");
+              active.current = false;
+              setActivityDetail(null);
+              setVoiceState("Disconnected");
+              return;
+            }
+
+            setVoiceState("Thinking");
+            setActivityDetail("Transcribing speech");
+            try {
+              const res = await fetch(`${API_V1_BASE}/voice/transcribe`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  audio_base64: clip.base64,
+                  mime_type: clip.mimeType,
+                  language: languageRef.current,
+                }),
+              });
+              if (generation.current !== epoch) return;
+              if (res.status === 503) {
+                startBrowserSpeechFallbackCapture(epoch);
+                return;
+              }
+              if (!res.ok) {
+                throw new Error(`Transcription error (${res.status})`);
+              }
+              const json = await res.json();
+              const transcript = String(json.data?.transcript || "").trim();
+              if (!transcript) {
+                setVoiceError("Could not detect clear words. Try speaking closer to the microphone or use text.");
+                active.current = false;
+                setActivityDetail(null);
+                setVoiceState("Disconnected");
+                return;
+              }
+              void sendQuery(transcript, true);
+            } catch {
+              if (generation.current !== epoch) return;
+              setVoiceError("Speech transcription failed. Please retry or use text input.");
+              active.current = false;
+              setActivityDetail(null);
+              setVoiceState("Error");
+            }
+          },
+        });
+
+        if (generation.current !== epoch) {
+          recorder.cancel();
+          return;
+        }
+        recorderRef.current = recorder;
+        setIsRecordingClip(true);
+        setVoiceState("Listening");
+        setActivityDetail("Microphone ready — speak now");
+        return;
+      } catch {
+        if (generation.current !== epoch) return;
+        setVoiceError("Microphone permission denied or device unavailable. Check Voice Config.");
+        setVoiceState("Error");
+        setActivityDetail(null);
+        return;
+      }
+    }
+
+    startBrowserSpeechFallbackCapture(epoch);
+  };
+
   useEffect(() => {
     resume.current = () => {
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = window.setTimeout(() => {
-        if (active.current && !pending.current && !recognitionRef.current) void startVoiceCapture();
+        if (active.current && !pending.current && !recognitionRef.current && !recorderRef.current) {
+          void startVoiceCapture();
+        }
       }, 300);
     };
   });
@@ -1059,6 +1141,15 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {voiceState === "Speaking" && (
             <button type="button" onClick={() => { handleInterruptOrStop(); void startVoiceCapture(); }}>
               Interrupt
+            </button>
+          )}
+          {isRecordingClip && (
+            <button
+              type="button"
+              onClick={() => recorderRef.current?.stopAndSubmit()}
+              className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+            >
+              Send Speech
             </button>
           )}
           {isActiveVoice ? (
