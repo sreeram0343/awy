@@ -93,14 +93,24 @@ async def _run_automotive_turn(
                     if first_tool
                     else None
                 )
+                selected = lg_res.get("selected_vehicles") or []
+                spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
+                    user_text=text,
+                    language=language,
+                    draft_response=lg_res["response_text"],
+                    selected_vehicles=selected,
+                    intent=lg_res.get("intent"),
+                    session_id=session_id,
+                )
                 return (
-                    lg_res["response_text"],
-                    lg_res.get("selected_vehicles") or [],
+                    spoken_text,
+                    selected,
                     tool_trace,
                     {
                         "active_agent": lg_res["active_agent"],
                         "user_intent": lg_res["intent"],
                         "execution_status": lg_res["status"],
+                        "llm_provider": settings.LLM_PROVIDER if voice_service.gemini_client else "deterministic",
                     },
                 )
         except Exception as exc:
@@ -194,9 +204,9 @@ async def get_elevenlabs_config():
         provider_status=status_info["provider_status"],
         signed_url=None,
         message=(
-            f"ElevenLabs configured (model: {status_info['model_id']})."
-            if status_info["has_api_key"]
-            else "ELEVENLABS_API_KEY not configured; browser speech fallback active."
+            f"ElevenLabs custom voice ({status_info['voice_id']}) configured with model {status_info['model_id']}."
+            if status_info["configured"]
+            else "ELEVENLABS_API_KEY or ELEVENLABS_VOICE_ID not configured; text responses active without fallback voice."
         ),
     )
     return APIEnvelope[ElevenLabsSessionResponse](data=resp)
@@ -259,7 +269,7 @@ async def synthesize_elevenlabs_tts(payload: ElevenLabsTTSRequest):
         provider=provider,
         provider_status=provider_status,
         latency_ms=latency,
-        message=None if audio_b64 else f"ElevenLabs TTS unavailable ({provider_status}); client speech fallback active.",
+        message=None if audio_b64 else f"ElevenLabs TTS unavailable ({provider_status}); no fallback voice substituted.",
         error_detail=err_detail,
     )
     return APIEnvelope[ElevenLabsTTSResponse](data=res)
@@ -391,13 +401,16 @@ async def voice_stream(websocket: WebSocket, session_id: str):
             await websocket.send_json({"type": "memory_updated", "memory": memory})
             await websocket.send_json({"type": "vehicle_cards", "vehicles": vehicles})
             await websocket.send_json({"type": "agent_transcript", "text": reply})
-            audio, mime, provider, code = None, "audio/mpeg", "muted", "muted"
+            audio, mime, provider, code, err_detail = None, "audio/mpeg", "muted", "muted", None
             if req.synthesize_audio:
-                audio, mime, provider, _, code, _ = await voice_service.synthesize_speech_detailed(reply)
+                audio, mime, provider, _, code, err_detail = await voice_service.synthesize_speech_detailed(reply)
             await websocket.send_json({
                 "type": "audio_chunk" if audio else "audio_unavailable",
                 "data": base64.b64encode(audio).decode("ascii") if audio else None,
-                "provider": provider, "provider_status": code, "mime_type": mime,
+                "provider": provider,
+                "provider_status": code,
+                "error_detail": err_detail,
+                "mime_type": mime,
             })
             # Transport ready. Only the browser knows when playback actually ends.
             await state("listening")

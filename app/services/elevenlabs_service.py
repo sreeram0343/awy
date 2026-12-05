@@ -28,14 +28,24 @@ class ElevenLabsService:
 
     def __init__(self):
         self.api_url = settings.ELEVENLABS_API_URL.rstrip("/")
-        self.default_voice_id = settings.ELEVENLABS_VOICE_ID
-        self.default_model_id = settings.ELEVENLABS_MODEL_ID
         self.last_provider_status: str = "unconfigured" if not self.is_configured() else "unknown"
         self.retry_after = 0.0
+        self._retry_key_sig: Optional[Tuple[str, str, str]] = None
         self.last_error_detail: Optional[str] = None
+
+    @property
+    def default_voice_id(self) -> str:
+        return (settings.ELEVENLABS_VOICE_ID or "").strip()
+
+    @property
+    def default_model_id(self) -> str:
+        return (settings.ELEVENLABS_MODEL_ID or "eleven_multilingual_v2").strip()
 
     def is_configured(self) -> bool:
         return bool(settings.ELEVENLABS_API_KEY and settings.ELEVENLABS_API_KEY.strip())
+
+    def has_voice_id(self, voice_id: Optional[str] = None) -> bool:
+        return bool((voice_id if voice_id is not None else self.default_voice_id).strip())
 
     def _headers(self, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
         headers = {"xi-api-key": settings.ELEVENLABS_API_KEY or ""}
@@ -59,11 +69,18 @@ class ElevenLabsService:
             self.last_error_detail = "ELEVENLABS_API_KEY is not configured in backend .env."
             return None, "text/plain", 0.0, "unconfigured", self.last_error_detail
 
-        if time.monotonic() < self.retry_after:
+        target_voice = (voice_id if voice_id is not None else self.default_voice_id).strip()
+        if not target_voice:
+            self.last_provider_status = "voice_id_missing"
+            self.last_error_detail = "ELEVENLABS_VOICE_ID is not configured in backend .env."
+            logger.warning("elevenlabs.tts.error voice_id=missing error_code=voice_id_missing")
+            return None, "text/plain", 0.0, "voice_id_missing", self.last_error_detail
+
+        target_model = (model_id if model_id is not None else self.default_model_id).strip()
+        key_sig = (settings.ELEVENLABS_API_KEY or "", target_voice, target_model)
+        if self._retry_key_sig == key_sig and time.monotonic() < self.retry_after:
             return None, "audio/mpeg", 0.0, self.last_provider_status, self.last_error_detail
 
-        target_voice = (voice_id or self.default_voice_id).strip()
-        target_model = (model_id or self.default_model_id).strip()
         endpoint = f"{self.api_url}/text-to-speech/{target_voice}"
 
         payload = {
@@ -101,6 +118,7 @@ class ElevenLabsService:
                 code, msg = _extract_elevenlabs_error(response)
                 self.last_provider_status = code
                 if response.status_code in (401, 403, 429) or code == "quota_exceeded":
+                    self._retry_key_sig = key_sig
                     self.retry_after = time.monotonic() + 60
                 self.last_error_detail = msg
                 logger.warning(
@@ -217,30 +235,42 @@ class ElevenLabsService:
         Probes ElevenLabs voice, model, TTS quota, and Conversational AI agent permissions
         without logging or returning secret keys/tokens.
         """
+        has_gemini = bool(settings.GEMINI_API_KEY and settings.GEMINI_API_KEY.strip())
+        voice_id = self.default_voice_id or None
+        model_id = self.default_model_id
+
         if not self.is_configured():
             return {
                 "configured": False,
-                "voice_id": self.default_voice_id,
+                "llm_provider": settings.LLM_PROVIDER,
+                "llm_model": settings.GEMINI_MODEL,
+                "gemini_configured": has_gemini,
+                "tts_provider": "elevenlabs",
+                "voice_id": voice_id,
                 "agent_id": settings.ELEVENLABS_AGENT_ID,
-                "model_id": self.default_model_id,
+                "model_id": model_id,
                 "tts_status": "unconfigured",
-                "convai_status": "unconfigured",
+                "convai_status": "optional_not_used",
                 "models_status": "unconfigured",
-                "voice_status": "unconfigured",
+                "voice_status": "unconfigured" if voice_id else "voice_id_missing",
                 "ready_for_agent_sdk": False,
                 "ready_for_tts": False,
-                "message": "ELEVENLABS_API_KEY is not configured.",
+                "message": "ELEVENLABS_API_KEY is not configured; custom voice TTS is unavailable (text responses active).",
             }
 
         results: Dict[str, Any] = {
-            "configured": True,
-            "voice_id": self.default_voice_id,
+            "configured": bool(voice_id),
+            "llm_provider": settings.LLM_PROVIDER,
+            "llm_model": settings.GEMINI_MODEL,
+            "gemini_configured": has_gemini,
+            "tts_provider": "elevenlabs",
+            "voice_id": voice_id,
             "agent_id": settings.ELEVENLABS_AGENT_ID,
-            "model_id": self.default_model_id,
+            "model_id": model_id,
             "tts_status": "unknown",
-            "convai_status": "unknown",
+            "convai_status": "optional_not_configured" if not settings.ELEVENLABS_AGENT_ID else "unknown",
             "models_status": "unknown",
-            "voice_status": "unknown",
+            "voice_status": "voice_id_missing" if not voice_id else "unknown",
             "ready_for_agent_sdk": False,
             "ready_for_tts": False,
             "message": "",
@@ -263,32 +293,31 @@ class ElevenLabsService:
                         results["convai_detail"] = msg
                 except Exception as exc:
                     results["convai_status"] = f"network_error:{type(exc).__name__}"
-            else:
-                results["convai_status"] = "agent_id_missing"
 
             try:
                 r_models = await client.get(f"{self.api_url}/models", headers=self._headers())
                 if r_models.status_code == 200:
                     ids = [m.get("model_id") for m in r_models.json() if isinstance(m, dict)]
-                    results["models_status"] = "ok" if self.default_model_id in ids else f"model_not_listed:{self.default_model_id}"
+                    results["models_status"] = "ok" if model_id in ids else f"model_not_listed:{model_id}"
                 else:
                     code, _ = _extract_elevenlabs_error(r_models)
                     results["models_status"] = code
             except Exception as exc:
                 results["models_status"] = f"network_error:{type(exc).__name__}"
 
-            try:
-                r_voice = await client.get(
-                    f"{self.api_url}/voices/{self.default_voice_id}",
-                    headers=self._headers(),
-                )
-                if r_voice.status_code == 200:
-                    results["voice_status"] = "ok"
-                else:
-                    code, _ = _extract_elevenlabs_error(r_voice)
-                    results["voice_status"] = code
-            except Exception as exc:
-                results["voice_status"] = f"network_error:{type(exc).__name__}"
+            if voice_id:
+                try:
+                    r_voice = await client.get(
+                        f"{self.api_url}/voices/{voice_id}",
+                        headers=self._headers(),
+                    )
+                    if r_voice.status_code == 200:
+                        results["voice_status"] = "ok"
+                    else:
+                        code, _ = _extract_elevenlabs_error(r_voice)
+                        results["voice_status"] = code
+                except Exception as exc:
+                    results["voice_status"] = f"network_error:{type(exc).__name__}"
 
         _, _, _, tts_code, tts_detail = await self.synthesize_speech_detailed("Test")
         results["tts_status"] = tts_code
@@ -296,22 +325,18 @@ class ElevenLabsService:
         if tts_detail:
             results["tts_detail"] = tts_detail
 
-        if results["ready_for_tts"] and results["ready_for_agent_sdk"]:
-            results["message"] = "ElevenLabs Agents SDK and TTS are fully operational."
-        elif results["tts_status"] == "quota_exceeded" or results["convai_status"] == "missing_permissions":
-            results["message"] = (
-                f"ElevenLabs key present but limited (TTS: {results['tts_status']}, Agent SDK: {results['convai_status']}). "
-                "Browser Web Speech & AWY LangGraph fallback active."
-            )
+        if results["ready_for_tts"]:
+            results["message"] = f"ElevenLabs custom voice ({voice_id}) with {model_id} is active and ready."
         else:
             results["message"] = (
-                f"TTS: {results['tts_status']} | Agent SDK: {results['convai_status']}."
+                f"ElevenLabs custom voice ({voice_id or 'missing'}) unavailable ({results['tts_status']}). "
+                "AWY will show text responses without substituting a fallback voice."
             )
 
         logger.info(
             "elevenlabs.verify completed voice_id=%s model_id=%s tts_status=%s convai_status=%s",
-            self.default_voice_id,
-            self.default_model_id,
+            voice_id or "missing",
+            model_id,
             results["tts_status"],
             results["convai_status"],
         )
@@ -319,17 +344,21 @@ class ElevenLabsService:
 
     def get_status(self) -> Dict[str, Any]:
         has_key = self.is_configured()
+        has_voice = bool(self.default_voice_id)
         has_agent = bool(settings.ELEVENLABS_AGENT_ID)
         return {
-            "configured": has_key,
+            "configured": has_key and has_voice,
             "has_api_key": has_key,
             "has_agent_id": has_agent,
-            "voice_id": self.default_voice_id,
+            "voice_id": self.default_voice_id or None,
             "agent_id": settings.ELEVENLABS_AGENT_ID,
             "model_id": self.default_model_id,
+            "tts_provider": "elevenlabs",
+            "llm_provider": settings.LLM_PROVIDER,
+            "llm_model": settings.GEMINI_MODEL,
             "provider_status": self.last_provider_status,
             "error_detail": self.last_error_detail,
-            "status": "ready" if has_key else "needs_api_key",
+            "status": "ready" if (has_key and has_voice) else ("needs_voice_id" if has_key else "needs_api_key"),
         }
 
 

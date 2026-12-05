@@ -161,6 +161,86 @@ class VoiceService:
         )
         return audio_bytes, mime, provider, latency
 
+    async def refine_orchestrated_reply_with_gemini(
+        self,
+        user_text: str,
+        language: str,
+        draft_response: str,
+        selected_vehicles: Optional[List[Dict[str, Any]]] = None,
+        intent: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> str:
+        """
+        Uses Gemini to produce natural spoken conversational text grounded strictly in
+        AWY Agent Orchestration results (preserving exact prices, specs, EMI figures,
+        safety escalations, and unsupported-vehicle refusals).
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            return draft_response
+
+        # Never rewrite strict safety escalations or missing-inventory refusals
+        low = draft_response.lower()
+        if any(tok in low for tok in ["immediately pull over", "emergency", "we do not currently have", "not in our verified inventory"]):
+            return draft_response
+
+        is_malayalam = language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in user_text)
+        session = self.get_session(session_id) if session_id else None
+
+        history_lines: List[str] = []
+        if session and session.conversation_history:
+            for turn in session.conversation_history[-4:]:
+                history_lines.append(f"{turn.get('role', 'user').capitalize()}: {turn.get('content', '')}")
+
+        grounding_vehicles = ""
+        if selected_vehicles:
+            grounding_vehicles = vehicle_knowledge.format_vehicle_context_for_llm(selected_vehicles[:4])
+
+        prompt_parts = []
+        if history_lines:
+            prompt_parts.append("RECENT HISTORY:\n" + "\n".join(history_lines))
+        prompt_parts.append(f"USER QUERY: {user_text}")
+        if intent:
+            prompt_parts.append(f"DETECTED INTENT: {intent}")
+        prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
+        if grounding_vehicles:
+            prompt_parts.append(f"VERIFIED VEHICLE RECORDS:\n{grounding_vehicles}")
+
+        system_instruction = (
+            "You are AWY (Agent With You), a friendly, knowledgeable male automotive companion for an Indian dealership. "
+            f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
+            "RULES:\n"
+            "1. Keep ALL exact numbers, prices in ₹/Lakh, EMI figures, NCAP ratings, model names, and tool facts identical to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
+            "2. Rewrite in 1 to 3 concise, natural spoken sentences optimized for text-to-speech playback (no markdown bullets, asterisks, or tables).\n"
+            "3. Never invent vehicles, prices, or policies not present in the authoritative output or verified vehicle records."
+        )
+
+        try:
+            response = await asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents="\n\n".join(prompt_parts),
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.2,
+                        max_output_tokens=360,
+                    ),
+                ),
+                timeout=10,
+            )
+            if response and response.text and response.text.strip():
+                spoken = response.text.strip()
+                if session:
+                    session.conversation_history.append({"role": "user", "content": user_text})
+                    session.conversation_history.append({"role": "assistant", "content": spoken})
+                    if len(session.conversation_history) > 12:
+                        session.conversation_history = session.conversation_history[-12:]
+                logger.info("gemini.orchestrated_reply.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
+                return spoken
+        except Exception as exc:
+            logger.warning("gemini.orchestrated_reply.fallback kind=%s", type(exc).__name__)
+
+        return draft_response
+
     async def process_user_intent(
         self, text: str, language: str = "en", session_id: Optional[str] = None
     ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]], Dict[str, Any]]:
@@ -215,25 +295,34 @@ class VoiceService:
             session_memory=memory
         )
 
-        # 2. Try Gemini API with strict vehicle grounding if available
-        if self.gemini_client and not v_resp:
+        # Keep unsupported-model refusals verbatim without rewriting
+        is_refusal = bool(v_resp and (
+            "we do not currently have" in v_resp.lower()
+            or "വെരിഫൈഡ്" in v_resp
+        ))
+        if is_refusal:
+            if session:
+                session.conversation_history.append({"role": "assistant", "content": v_resp})
+            return v_resp, v_vehicles, v_tool, memory
+
+        # 2. Route through Gemini with strict verified vehicle & domain grounding when available
+        if self.gemini_client and settings.GEMINI_API_KEY:
             try:
-                # Format retrieved vehicle records for grounding
                 grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
                 catalog_summary = vehicle_knowledge.get_available_catalog_summary()
 
                 system_prompt = (
-                    "You are AWY (Agent With You), a precision automotive AI assistant platform. "
-                    f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'English'}. "
+                    "You are AWY (Agent With You), a helpful male automotive companion for an Indian dealership. "
+                    f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'clear English'}. "
                     "CRITICAL ZERO-HALLUCINATION RULES:\n"
-                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
+                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the verified draft and vehicle records below.\n"
                     "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
                     "3. If the user asks about a vehicle or feature NOT in the verified inventory, explicitly state: 'We do not currently have [vehicle] in our verified inventory. Our verified catalog currently covers: " + catalog_summary + ".'\n"
-                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences). When comparing vehicles side by side, begin with 'Comparing <Vehicle A> and <Vehicle B>:'.\n\n"
+                    "4. Write 1 to 3 concise, natural spoken sentences suitable for ElevenLabs text-to-speech (no markdown tables or asterisks).\n\n"
+                    f"VERIFIED DRAFT FACTS:\n{v_resp or 'General consultation, dealership guidance, or maintenance inquiry.'}\n\n"
                     f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
                 )
 
-                # Build multi-turn context
                 conversation_context = ""
                 if session and len(session.conversation_history) > 1:
                     history_lines = []
@@ -251,7 +340,7 @@ class VoiceService:
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_prompt,
                         temperature=0.2,
-                        max_output_tokens=800,
+                        max_output_tokens=500,
                     )
                 ), timeout=12)
                 if response and response.text:
@@ -260,12 +349,13 @@ class VoiceService:
                         "tool_name": "gemini_grounded_reasoning",
                         "status": "success",
                         "input_parameters": {"query": text, "language": "ml" if is_malayalam else "en"},
-                        "output_summary": f"Grounded reasoning executed with verified inventory schema",
+                        "output_summary": "Grounded Gemini text response generated",
                         "latency_ms": round((time.time() - start_time) * 1000, 2)
                     }
 
                     if session:
                         session.conversation_history.append({"role": "assistant", "content": resp_text})
+                    logger.info("gemini.process_intent.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
                     return resp_text, v_vehicles, tool_trace, memory
             except Exception as e:
                 logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {type(e).__name__}")

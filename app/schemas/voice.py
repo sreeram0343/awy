@@ -81,7 +81,7 @@ class ElevenLabsTTSResponse(BaseModel):
 class ElevenLabsSessionResponse(BaseModel):
     status: str
     has_api_key: bool
-    voice_id: str
+    voice_id: Optional[str] = None
     agent_id: Optional[str] = None
     model_id: str
     signed_url: Optional[str] = None
