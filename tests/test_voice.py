@@ -148,3 +148,167 @@ def test_voice_agent_tool_and_ws_session_preservation():
         assert len(transcript_events[0]["text"]) > 0
         audio_events = [e for e in events if e.get("type") in {"audio_chunk", "audio_unavailable"}]
         assert len(audio_events) == 1
+
+
+def test_env_config_has_no_female_default_and_honors_voice_id(monkeypatch, tmp_path):
+    from app.core.config import Settings
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "ELEVENLABS_VOICE_ID=jYKoHJcg5o6OhvDlMRt2\nELEVENLABS_MODEL_ID=eleven_multilingual_v2\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ELEVENLABS_VOICE_ID", raising=False)
+    monkeypatch.delenv("ELEVENLABS_MODEL_ID", raising=False)
+
+    bare = Settings(_env_file=None)
+    assert bare.ELEVENLABS_VOICE_ID is None
+    assert "21m00Tcm4TlvDq8ikWAM" not in (bare.ELEVENLABS_VOICE_ID or "")
+    assert bare.ELEVENLABS_MODEL_ID == "eleven_multilingual_v2"
+
+    loaded = Settings(_env_file=str(env_file))
+    assert loaded.ELEVENLABS_VOICE_ID == "jYKoHJcg5o6OhvDlMRt2"
+    assert loaded.ELEVENLABS_MODEL_ID == "eleven_multilingual_v2"
+
+
+@pytest.mark.asyncio
+async def test_elevenlabs_tts_request_construction_and_audio_response(monkeypatch):
+    from app.core.config import settings
+    from app.services.elevenlabs_service import elevenlabs_service
+
+    captured = {}
+
+    class FakeResp:
+        status_code = 200
+        content = b"ID3\x03\x00fake-mpeg-frame"
+        headers = {"content-type": "audio/mpeg"}
+
+        def json(self):
+            return {}
+
+    class FakeHttpClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            captured["url"] = url
+            captured["json"] = json
+            captured["headers"] = headers
+            return FakeResp()
+
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "jYKoHJcg5o6OhvDlMRt2")
+    monkeypatch.setattr(settings, "ELEVENLABS_MODEL_ID", "eleven_multilingual_v2")
+    monkeypatch.setattr("app.services.elevenlabs_service.httpx.AsyncClient", FakeHttpClient)
+    elevenlabs_service.retry_after = 0.0
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        resp = await ac.post(
+            "/api/v1/voice/elevenlabs/tts",
+            json={"text": "Hello, I am AWY, your personal automotive companion. How can I help you today?"},
+        )
+    assert resp.status_code == 200
+    data = resp.json()["data"]
+    assert captured["url"].endswith("/text-to-speech/jYKoHJcg5o6OhvDlMRt2")
+    assert captured["json"]["model_id"] == "eleven_multilingual_v2"
+    assert data["provider"] == "elevenlabs"
+    assert data["provider_status"] == "ok"
+    assert base64.b64decode(data["audio_base64"]) == b"ID3\x03\x00fake-mpeg-frame"
+
+
+@pytest.mark.asyncio
+async def test_elevenlabs_missing_voice_id_and_quota_exceeded_without_fallback(monkeypatch):
+    from app.core.config import settings
+    from app.services.elevenlabs_service import elevenlabs_service
+
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", None)
+    elevenlabs_service.retry_after = 0.0
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        missing_resp = await ac.post("/api/v1/voice/elevenlabs/tts", json={"text": "Test missing voice"})
+        assert missing_resp.status_code == 200
+        missing_data = missing_resp.json()["data"]
+        assert missing_data["audio_base64"] is None
+        assert missing_data["provider_status"] == "voice_id_missing"
+
+        class QuotaResp:
+            status_code = 401
+            content = b'{"detail":{"status":"quota_exceeded"}}'
+            headers = {"content-type": "application/json"}
+
+            def json(self):
+                return {"detail": {"status": "quota_exceeded"}}
+
+        class FakeQuotaClient:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, tb):
+                return False
+
+            async def post(self, url, json=None, headers=None):
+                return QuotaResp()
+
+        monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "jYKoHJcg5o6OhvDlMRt2")
+        monkeypatch.setattr("app.services.elevenlabs_service.httpx.AsyncClient", FakeQuotaClient)
+        elevenlabs_service.retry_after = 0.0
+
+        quota_resp = await ac.post("/api/v1/voice/elevenlabs/tts", json={"text": "Test quota"})
+        assert quota_resp.status_code == 200
+        quota_data = quota_resp.json()["data"]
+        assert quota_data["audio_base64"] is None
+        assert quota_data["provider"] == "unconfigured"
+        assert quota_data["provider_status"] == "quota_exceeded"
+
+
+def test_frontend_has_no_browser_speech_synthesis_fallback():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "frontend"
+    for rel in [
+        "lib/voiceAudio.ts",
+        "components/AutomotiveAssistant.tsx",
+        "components/VoiceSettingsModal.tsx",
+    ]:
+        src = (root / rel).read_text(encoding="utf-8")
+        assert "speechSynthesis.speak" not in src
+        assert "speakBrowserFallback" not in src
+
+
+def test_ws_interruption_muted_synthesis_and_session_cleanup():
+    client = TestClient(app)
+    session = client.post("/api/v1/voice/session", json={"language": "en"}).json()["data"]
+    sid = session["session_id"]
+    assert voice_service.get_session(sid) is not None
+
+    with client.websocket_connect(session["websocket_url"]) as ws:
+        assert ws.receive_json()["state"] == "listening"
+        ws.send_json({"type": "text_input", "text": "Hello, who are you?", "synthesize_audio": False})
+        events = []
+        for _ in range(10):
+            msg = ws.receive_json()
+            events.append(msg)
+            if msg.get("type") == "state_change" and msg.get("state") == "listening":
+                break
+        audio_events = [e for e in events if e.get("type") in {"audio_chunk", "audio_unavailable"}]
+        assert len(audio_events) == 1
+        assert audio_events[0]["provider"] == "muted"
+
+        ws.send_json({"type": "interrupt"})
+        assert ws.receive_json()["state"] == "interrupted"
+        assert ws.receive_json()["state"] == "listening"
+
+        ws.send_json({"type": "stop"})
+        assert ws.receive_json()["state"] == "ended"
+
+    assert voice_service.get_session(sid) is None
