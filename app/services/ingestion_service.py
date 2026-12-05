@@ -39,6 +39,18 @@ class IngestionService:
         await qdrant_service.init_collection()
         qdrant_client = await qdrant_service.get_async_client()
 
+        existing_qdrant_ids = set()
+        try:
+            scroll_points, _ = await qdrant_client.scroll(
+                collection_name=qdrant_service.collection_name,
+                limit=5000,
+                with_payload=False,
+                with_vectors=False,
+            )
+            existing_qdrant_ids = {str(p.id) for p in scroll_points}
+        except Exception:
+            existing_qdrant_ids = set()
+
         stats = {
             "vehicles_processed": 0,
             "vehicles_created": 0,
@@ -235,14 +247,34 @@ class IngestionService:
                 res = await db.execute(stmt)
                 existing_review = res.scalar_one_or_none()
 
+                point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, chunk.chunk_hash))
+
                 if existing_review:
-                    # Refresh payload in Qdrant with any new metadata fields
-                    point_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, chunk.chunk_hash))
-                    await qdrant_client.set_payload(
-                        collection_name=qdrant_service.collection_name,
-                        payload=chunk.metadata,
-                        points=[point_id],
-                    )
+                    if point_id in existing_qdrant_ids:
+                        # Refresh payload in Qdrant with any new metadata fields
+                        await qdrant_client.set_payload(
+                            collection_name=qdrant_service.collection_name,
+                            payload=chunk.metadata,
+                            points=[point_id],
+                        )
+                    else:
+                        # Backfill vector + payload when DB exists but target Qdrant cluster is fresh
+                        vector = embedding_service.embed_text(chunk.content)
+                        await qdrant_client.upsert(
+                            collection_name=qdrant_service.collection_name,
+                            points=[
+                                rest_models.PointStruct(
+                                    id=point_id,
+                                    vector=vector,
+                                    payload=chunk.metadata | {
+                                        "content": chunk.content,
+                                        "ingested_at": datetime.now(timezone.utc).isoformat(),
+                                    },
+                                )
+                            ],
+                        )
+                        existing_qdrant_ids.add(point_id)
+                        stats["vectors_upserted"] += 1
                     stats["reviews_skipped_duplicate"] += 1
                     continue
 
