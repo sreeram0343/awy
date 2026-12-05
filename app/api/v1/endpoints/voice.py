@@ -410,8 +410,17 @@ async def run_benchmark_evaluation(staff: StaffCredential = Depends(require_mana
 @router.websocket("/stream/{session_id}")
 async def voice_stream(websocket: WebSocket, session_id: str):
     origin = websocket.headers.get("origin")
-    session = voice_service.get_session(session_id)
-    if (origin and origin not in settings.cors_origins_list) or not session or session.websocket:
+    if origin and origin not in settings.cors_origins_list:
+        await websocket.close(code=1008)
+        return
+    try:
+        UUID(session_id)
+    except ValueError:
+        await websocket.close(code=1008)
+        return
+
+    session = voice_service.get_or_create_session(session_id)
+    if session.websocket:
         await websocket.close(code=1008)
         return
 

@@ -130,9 +130,9 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             if (generation.current !== epoch) return;
             loopRecorderRef.current = null;
             setMicLevel(0);
-            if (clip.peakLevel < 2) {
+            if (clip.peakLevel < 1) {
               setIsLoopbackTesting(false);
-              setTestStatus("Mic recorded silence (peak < 2%). Check input device selection or mic mute switch.");
+              setTestStatus("Mic recorded silence (peak < 1%). Check input device selection or mic mute switch.");
               return;
             }
             setTestStatus(`Playing back ${(clip.durationMs / 1000).toFixed(1)}s mic recording (peak ${clip.peakLevel}%)...`);

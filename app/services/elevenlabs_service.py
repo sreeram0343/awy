@@ -84,10 +84,6 @@ class ElevenLabsService:
             return None, "text/plain", 0.0, "voice_id_missing", self.last_error_detail
 
         target_model = (model_id if model_id is not None else self.default_model_id).strip()
-        key_sig = (settings.ELEVENLABS_API_KEY or "", target_voice, target_model)
-        if self._retry_key_sig == key_sig and time.monotonic() < self.retry_after:
-            return None, "audio/mpeg", 0.0, self.last_provider_status, self.last_error_detail
-
         endpoint = f"{self.api_url}/text-to-speech/{target_voice}"
 
         payload = {
@@ -124,9 +120,6 @@ class ElevenLabsService:
 
                 code, msg = _extract_elevenlabs_error(response)
                 self.last_provider_status = code
-                if response.status_code in (401, 403, 429) or code == "quota_exceeded":
-                    self._retry_key_sig = key_sig
-                    self.retry_after = time.monotonic() + 60
                 self.last_error_detail = msg
                 logger.warning(
                     "elevenlabs.tts.error voice_id=%s model_id=%s http_status=%d error_code=%s latency_ms=%.2f detail=%s",

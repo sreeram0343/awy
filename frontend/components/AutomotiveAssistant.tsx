@@ -713,7 +713,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             setIsRecordingClip(false);
             setMicLevel(0);
 
-            if (clip.peakLevel < 2) {
+            if (clip.peakLevel < 1) {
               setVoiceError("No speech detected on the selected microphone. Speak clearly or check Voice Config.");
               active.current = false;
               setActivityDetail(null);
