@@ -294,7 +294,7 @@ export function StaffPortal() {
         staffFetch<AgentRunRow[]>("/agents/runs?limit=30", activeToken),
         staffFetch<ApprovalRow[]>("/agents/approvals", activeToken),
         staffFetch<ProposalRow[]>("/operations/proposals", activeToken),
-        fetch(`${API_V1_BASE}/operations/evaluation`).then((r) => r.json()),
+        staffFetch<EvalTelemetry>("/operations/evaluation", activeToken),
         fetch(`${API_V1_BASE}/health/diagnostics`).then((r) => r.json()),
         fetch(`${API_V1_BASE}/health/ready`).then((r) => r.json()),
       ]);
@@ -467,7 +467,7 @@ export function StaffPortal() {
     try {
       const res = await fetch(`${API_V1_BASE}/operations/evaluate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ prompt_version: "v2.0", config_version: "v2.0" }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1420,7 +1420,7 @@ export function StaffPortal() {
           </div>
         )}
 
-        {activeTab === "analytics" && <AnalyticsView language="en" />}
+        {activeTab === "analytics" && <AnalyticsView language="en" token={token} canRun={isManager} />}
 
         {activeTab === "admin" && (
           <div className="space-y-4">

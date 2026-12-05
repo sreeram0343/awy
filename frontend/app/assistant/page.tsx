@@ -178,6 +178,7 @@ function AssistantWorkspace() {
     setConversation([]);
     try {
       window.localStorage.removeItem("awy_customer_conversation");
+      window.sessionStorage.removeItem("awy_session");
     } catch {
       // Ignore storage errors
     }
@@ -343,7 +344,7 @@ function AssistantWorkspace() {
                           <span className="font-semibold uppercase tracking-wider text-slate-700">
                             {turn.sender === "user" ? "You" : "AWY Assistant"}
                           </span>
-                          <span>{new Date(turn.timestamp).toLocaleString()}</span>
+                          <span>{Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleString()}</span>
                         </div>
                         <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
                         {turn.vehicles && turn.vehicles.length > 0 && (

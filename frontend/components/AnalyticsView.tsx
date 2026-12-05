@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useState } from "react";
 import { API_V1_BASE } from "../lib/api";
 
 interface AnalyticsViewProps {
+  token: string;
+  canRun: boolean;
   language: "en" | "ml";
 }
 
@@ -24,7 +26,7 @@ interface EvalSummary {
   } | null;
 }
 
-export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
+export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language, token, canRun }) => {
   const [summary, setSummary] = useState<EvalSummary | null>(null);
   const [httpStats, setHttpStats] = useState<{ request_count?: number; error_count?: number; average_latency_ms?: number } | null>(null);
   const [runningEval, setRunningEval] = useState(false);
@@ -34,7 +36,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
     setErrorMsg(null);
     try {
       const [evRes, metRes] = await Promise.all([
-        fetch(`${API_V1_BASE}/operations/evaluation`),
+        fetch(`${API_V1_BASE}/operations/evaluation`, { headers: { Authorization: `Bearer ${token}` } }),
         fetch(`${API_V1_BASE}/metrics`),
       ]);
       if (evRes.ok) {
@@ -48,7 +50,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
     } catch {
       setErrorMsg("Backend telemetry endpoints are currently unreachable.");
     }
-  }, []);
+  }, [token]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -63,7 +65,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
     try {
       const res = await fetch(`${API_V1_BASE}/operations/evaluate`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ prompt_version: "v1.0", config_version: "v1.0" }),
       });
       if (!res.ok) {
@@ -92,7 +94,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language }) => {
 
         <button
           onClick={handleRunEvaluation}
-          disabled={runningEval}
+          disabled={!canRun || runningEval}
           className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
         >
           {runningEval ? "Running LangGraph Eval..." : "Run Evaluation Suite"}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { Vehicle } from "./VehicleCard";
 import { CheckIcon } from "./AwyIcons";
 import { API_V1_BASE } from "../lib/api";
@@ -22,7 +22,9 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
   const [userPhone, setUserPhone] = useState("");
   const [userEmail, setUserEmail] = useState("");
   const [dealershipId, setDealershipId] = useState("apex-kerala-01");
-  const [preferredDate, setPreferredDate] = useState("2027-02-20");
+  const [preferredDate, setPreferredDate] = useState("");
+  const [leadContact, setLeadContact] = useState(false);
+  const requestKey = useRef("");
   const [preferredSlot, setPreferredSlot] = useState("10:00 AM");
   const [consentGiven, setConsentGiven] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -48,9 +50,10 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
+      requestKey.current ||= crypto.randomUUID();
       const res = await fetch(`${API_V1_BASE}/leads/appointments/request`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "X-Idempotency-Key": requestKey.current, "Content-Type": "application/json" },
         body: JSON.stringify({
           customer_name: userName.trim(),
           customer_phone: userPhone.trim(),
@@ -61,12 +64,14 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
           preferred_date: preferredDate,
           preferred_time_slot: preferredSlot,
           consent_given: consentGiven,
+          variant_id: vehicle.id,
+          lead_contact: leadContact,
           notes: `Requested via web catalog for ${vehicle.transmission} ${vehicle.fuel_type}.`,
         }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setErrorMsg(json?.detail || `Failed to submit request (${res.status}).`);
+        setErrorMsg(typeof json?.detail === "string" ? json.detail : `Failed to submit request (${res.status}).`);
         return;
       }
       setBookingStatus(json?.data?.status || "requested");
@@ -79,6 +84,9 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
   };
 
   const handleClose = () => {
+    requestKey.current = "";
+    setConsentGiven(false);
+    setLeadContact(false);
     setSubmitted(false);
     setErrorMsg(null);
     onClose();
@@ -88,7 +96,7 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div onClick={handleClose} className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs" />
 
-      <div className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl z-10 animate-in fade-in zoom-in-95">
+      <div className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl z-10 animate-in fade-in zoom-in-95">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-base font-bold text-slate-900">
@@ -221,6 +229,10 @@ export const TestDriveModal: React.FC<TestDriveModalProps> = ({
               </label>
             </div>
 
+            <label className="flex items-start gap-2 text-xs text-slate-600">
+              <input type="checkbox" checked={leadContact} onChange={(e) => setLeadContact(e.target.checked)} />
+              I also consent to a sales follow-up about this vehicle (optional).
+            </label>
             <div className="mt-5 flex justify-end space-x-2 pt-2 border-t border-slate-100">
               <button
                 type="button"

@@ -32,7 +32,7 @@ router = APIRouter()
 class EvaluationRunRequest(BaseModel):
     prompt_version: str = "v1.0"
     config_version: str = "v1.0"
-    dealership_id: str = "apex-kerala-01"
+    dealership_id: Optional[str] = None
 
 
 @router.post("/feedback", response_model=APIEnvelope[Dict[str, Any]])
@@ -66,10 +66,11 @@ async def record_persistent_feedback(
 
 @router.get("/evaluation", response_model=APIEnvelope[Dict[str, Any]])
 async def get_real_evaluation_metrics(
-    dealership_id: str = Query("apex-kerala-01"),
+    staff: StaffCredential = Depends(require_staff),
     db: AsyncSession = Depends(get_db),
 ):
     """Returns real metrics computed strictly from persisted AgentRun, Feedback, and EvaluationResult rows."""
+    dealership_id = staff.dealership_id
     total_runs = (
         await db.scalar(
             select(func.count(AgentRun.id)).where(AgentRun.dealership_id == dealership_id)
@@ -117,7 +118,7 @@ async def get_real_evaluation_metrics(
         )
     ) or 0
     latest_eval = await db.scalar(
-        select(EvaluationResult).order_by(EvaluationResult.created_at.desc()).limit(1)
+        select(EvaluationResult).where(EvaluationResult.metrics_json["dealership_id"].as_string() == dealership_id).order_by(EvaluationResult.created_at.desc()).limit(1)
     )
 
     return APIEnvelope[Dict[str, Any]](
@@ -163,9 +164,13 @@ async def get_real_evaluation_metrics(
 @router.post("/evaluate", response_model=APIEnvelope[Dict[str, Any]])
 async def run_real_agent_evaluation(
     body: EvaluationRunRequest,
+    staff: StaffCredential = Depends(require_manager),
     db: AsyncSession = Depends(get_db),
 ):
     """Executes real LangGraph turns over representative English & Malayalam scenarios and persists results."""
+    if body.dealership_id and body.dealership_id != staff.dealership_id:
+        raise HTTPException(403, "Dealership mismatch")
+    run_id = uuid.uuid4()
     scenarios = [
         {
             "id": "EV-01",
@@ -213,9 +218,9 @@ async def run_real_agent_evaluation(
     for idx, sc in enumerate(scenarios):
         res = await awy_orchestrator.run_turn(
             db=db,
-            conversation_id=f"eval-{body.prompt_version}-{idx}",
+            conversation_id=f"eval-{run_id}-{idx}",
             user_input=sc["input"],
-            dealership_id=body.dealership_id,
+            dealership_id=staff.dealership_id,
             language=sc["language"],
         )
         ok = res["intent"] == sc["expected_intent"] and bool(res["response_text"])
@@ -244,6 +249,7 @@ async def run_real_agent_evaluation(
         passed_cases=passed,
         total_cases=len(scenarios),
         metrics_json={
+            "dealership_id": staff.dealership_id,
             "pass_rate_percent": round((passed / len(scenarios)) * 100.0, 2),
             "avg_latency_ms": avg_lat,
             "cases": case_results,
