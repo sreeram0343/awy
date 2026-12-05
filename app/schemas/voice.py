@@ -19,11 +19,13 @@ class VoiceSessionResponse(BaseModel):
 
 
 class VoiceTextRequest(BaseModel):
-    session_id: str
-    text: str
+    model_config = {"str_strip_whitespace": True}
+    session_id: str = Field(min_length=1, max_length=128)
+    text: str = Field(min_length=1, max_length=2000)
+    synthesize_audio: bool = Field(True, strict=True)
     language: Literal["en", "ml"] = "en"
     customer_id: Optional[str] = None
-    consent_given: bool = False
+    consent_given: bool = Field(False, strict=True)
 
 
 class ToolExecutionTrace(BaseModel):
@@ -40,6 +42,9 @@ class VoiceTextResponse(BaseModel):
     response_text: str
     audio_base64: Optional[str] = None
     audio_provider: str = "unconfigured"
+    audio_content_type: str = "audio/mpeg"
+    provider_status: Optional[str] = None
+    error_detail: Optional[str] = None
     language: str
     recommended_vehicles: Optional[List[Dict[str, Any]]] = None
     state: str = "idle"
@@ -67,8 +72,10 @@ class ElevenLabsTTSResponse(BaseModel):
     audio_base64: Optional[str] = None
     content_type: str = "audio/mpeg"
     provider: str = "elevenlabs"
+    provider_status: str = "ok"
     latency_ms: float = 0.0
     message: Optional[str] = None
+    error_detail: Optional[str] = None
 
 
 class ElevenLabsSessionResponse(BaseModel):
@@ -78,5 +85,7 @@ class ElevenLabsSessionResponse(BaseModel):
     agent_id: Optional[str] = None
     model_id: str
     signed_url: Optional[str] = None
+    conversation_token: Optional[str] = None
+    provider_status: Optional[str] = None
     message: Optional[str] = None
 

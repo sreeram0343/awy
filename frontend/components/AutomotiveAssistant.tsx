@@ -1,21 +1,18 @@
 "use client";
 
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Conversation, type MessagePayload, type Mode, type Status } from "@elevenlabs/client";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
+import {
+  MicMonitorHandle,
+  VoiceConnectionState,
+  getSelectedMicDeviceId,
+  getStoredVoicePrefs,
+  startMicLevelMonitor,
+  voiceAudioEngine,
+} from "../lib/voiceAudio";
 import { Vehicle, VehicleCard } from "./VehicleCard";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
-
-export type VoiceLifecycleState =
-  | "Ready"
-  | "Connecting"
-  | "Listening"
-  | "Processing"
-  | "Searching vehicles"
-  | "Calculating"
-  | "Awaiting confirmation"
-  | "Speaking"
-  | "Interrupted"
-  | "Error";
 
 export interface ConversationTurn {
   id: string;
@@ -52,11 +49,12 @@ interface SpeechRecognitionAlternativeLike {
 }
 
 interface SpeechRecognitionResultLike {
+  isFinal?: boolean;
   0: SpeechRecognitionAlternativeLike;
 }
 
 interface SpeechRecognitionEventLike {
-  results: SpeechRecognitionResultLike[];
+  results: ArrayLike<SpeechRecognitionResultLike>;
 }
 
 interface SpeechRecognitionLike {
@@ -70,6 +68,22 @@ interface SpeechRecognitionLike {
   start: () => void;
   stop: () => void;
   abort: () => void;
+}
+
+interface WsServerMessage {
+  type: string;
+  state?: string;
+  text?: string;
+  vehicles?: Vehicle[];
+  tool?: { tool_name?: string; status?: string };
+  memory?: { user_intent?: string; active_agent?: string };
+  data?: string;
+  mime_type?: string;
+  provider?: string;
+  provider_status?: string;
+  error_detail?: string;
+  message?: string;
+  code?: string;
 }
 
 const SUGGESTED_QUERIES = [
@@ -101,162 +115,477 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   onToggleFavourite,
   onOpenVoiceSettings,
 }) => {
-  const reactId = useId();
-  const sessionId = "awy-conv-" + reactId.replace(/[^a-zA-Z0-9_-]/g, "");
-
+  const active = useRef(false);
+  const generation = useRef(0);
+  const resume = useRef<() => void>(() => {});
+  const reply = useRef("");
+  const playing = useRef(false);
+  const pending = useRef(false);
   const [inputText, setInputText] = useState("");
-  const [voiceState, setVoiceState] = useState<VoiceLifecycleState>("Ready");
+  const [interimTranscript, setInterimTranscript] = useState("");
+  const [voiceState, setVoiceState] = useState<VoiceConnectionState>("Disconnected");
+  const [activityDetail, setActivityDetail] = useState<string | null>(null);
+  const [micLevel, setMicLevel] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
 
+  const backendSessionIdRef = useRef<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const agentConvRef = useRef<Conversation | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const msgSeqRef = useRef(0);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const micMonitorRef = useRef<MicMonitorHandle | null>(null);
+  const isMutedRef = useRef(false);
+  const languageRef = useRef(language);
 
-  const nextId = (prefix: string) => {
-    msgSeqRef.current += 1;
-    return `${prefix}-${msgSeqRef.current}`;
-  };
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const reconnectTimerRef = useRef<number | null>(null);
+
+
+  const pendingWsMetaRef = useRef<{
+    vehicles?: Vehicle[];
+    intent?: string;
+    lastAssistantTurnId?: string;
+  }>({});
+
+  useEffect(() => {
+    isMutedRef.current = isMuted;
+    if (agentConvRef.current && "setVolume" in agentConvRef.current) {
+      agentConvRef.current.setVolume({ volume: isMuted ? 0 : 1 });
+    }
+  }, [isMuted]);
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation, voiceState]);
+  }, [conversation, voiceState, interimTranscript]);
 
-  const stopPlayback = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+  const nextId = (prefix: string) => prefix + "-" + crypto.randomUUID();
+
+  const finishPlayback = useCallback(() => {
+    pending.current = false;
+    playing.current = false;
+    setActivityDetail(null);
+    if (active.current) resume.current();
+    else setVoiceState("Disconnected");
   }, []);
 
-  const stopMicrophone = useCallback(() => {
+  const stopMicrophoneCapture = useCallback(() => {
     if (recognitionRef.current) {
       try {
-        recognitionRef.current.abort();
+        const rec = recognitionRef.current;
+        rec.onstart = rec.onresult = rec.onend = rec.onerror = null;
+        rec.abort();
       } catch {
         // ignore
       }
       recognitionRef.current = null;
     }
+    if (micMonitorRef.current) {
+      micMonitorRef.current.stop();
+      micMonitorRef.current = null;
+    }
+    setInterimTranscript("");
+    setMicLevel(0);
+  }, []);
+
+  const closeAgentConversation = useCallback(async () => {
+    if (agentConvRef.current) {
+      try {
+        await agentConvRef.current.endSession();
+      } catch {
+        // ignore cleanup failure
+      }
+      agentConvRef.current = null;
+    }
   }, []);
 
   useEffect(() => {
     return () => {
-      stopPlayback();
-      stopMicrophone();
+      active.current = false;
+      generation.current++;
+
+      if (reconnectTimerRef.current) {
+        window.clearTimeout(reconnectTimerRef.current);
+      }
+      voiceAudioEngine.stopPlayback();
+      stopMicrophoneCapture();
+      void closeAgentConversation();
       if (wsRef.current) {
         wsRef.current.close();
+        wsRef.current = null;
       }
     };
-  }, [stopPlayback, stopMicrophone]);
+  }, [closeAgentConversation, stopMicrophoneCapture]);
 
-  const playAudioIfAvailable = useCallback(
-    (audioB64?: string | null, provider?: string) => {
-      if (isMuted || !audioB64 || provider === "unconfigured") {
-        setVoiceState("Ready");
+  const speakResponseText = useCallback(
+    async (
+      text: string,
+      audioB64?: string | null,
+      provider?: string,
+      contentType?: string,
+      providerStatus?: string | null,
+      errorDetail?: string | null
+    ) => {
+      const epoch = generation.current;
+      if (isMutedRef.current || !text.trim()) {
+        finishPlayback();
         return;
       }
-      stopPlayback();
-      try {
-        const mime =
-          audioB64.startsWith("SUQz") || audioB64.startsWith("//")
-            ? "audio/mpeg"
-            : "audio/wav";
-        const audio = new Audio(`data:${mime};base64,${audioB64}`);
-        audioRef.current = audio;
-        audio.onplay = () => setVoiceState("Speaking");
-        audio.onended = () => {
-          audioRef.current = null;
-          setVoiceState("Ready");
-        };
-        audio.onerror = () => {
-          audioRef.current = null;
-          setVoiceState("Ready");
-        };
-        void audio.play().catch(() => {
-          audioRef.current = null;
-          setVoiceState("Ready");
-        });
-      } catch {
-        setVoiceState("Ready");
+
+      playing.current = true;
+      const prefs = getStoredVoicePrefs();
+      if (audioB64 && provider === "elevenlabs") {
+        setVoiceState("Speaking");
+        setActivityDetail(`ElevenLabs (${providerStatus || "ok"})`);
+        const ok = await voiceAudioEngine.playBase64Audio(
+          audioB64,
+          contentType || "audio/mpeg",
+          {
+            onPlay: () => setVoiceState("Speaking"),
+            onEnded: () => {
+              setActivityDetail(null);
+              finishPlayback();
+            },
+            onError: (reason) => {
+              if (generation.current !== epoch) return;
+              setProviderNotice(`ElevenLabs audio playback issue (${reason}); using browser speech.`);
+            },
+          }
+        );
+        if (ok) return;
+      }
+
+      if (providerStatus && providerStatus !== "ok" && providerStatus !== "unconfigured") {
+        setProviderNotice(
+          `ElevenLabs TTS fallback (${providerStatus}): ${errorDetail || "speaking via browser voice."}`
+        );
+      }
+
+      setVoiceState("Speaking");
+      const spoke = voiceAudioEngine.speakBrowserFallback(
+        text,
+        languageRef.current,
+        prefs.speechRate,
+        prefs.speechPitch,
+        {
+          onStart: () => {
+            setVoiceState("Speaking");
+            setActivityDetail("Browser Voice Fallback");
+          },
+          onEnd: () => {
+            setActivityDetail(null);
+            finishPlayback();
+          },
+          onError: () => {
+          if (generation.current !== epoch) return;
+            setActivityDetail(null);
+            finishPlayback();
+          },
+        }
+      );
+      if (!spoke) {
+        setActivityDetail(null);
+        finishPlayback();
       }
     },
-    [isMuted, stopPlayback]
+    [finishPlayback]
+  );
+
+  const ensureBackendSessionId = useCallback(async (): Promise<string> => {
+    if (backendSessionIdRef.current) return backendSessionIdRef.current;
+    const saved = sessionStorage.getItem("awy_session");
+    if (saved) return (backendSessionIdRef.current = saved);
+    const epoch = generation.current;
+    try {
+      const res = await fetch(`${API_V1_BASE}/voice/session`, {
+        signal: AbortSignal.timeout(6000),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          language: languageRef.current,
+          dealership_id: "apex-kerala-01",
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const sid = json.data?.session_id;
+        if (sid && epoch === generation.current) {
+          sessionStorage.setItem("awy_session", sid);
+          backendSessionIdRef.current = sid;
+          return sid;
+        }
+      }
+    } catch {
+      // Let the caller present a retryable error.
+    }
+    throw new Error("Session unavailable");
+  }, []);
+
+  const handleWsServerMessage = useCallback(
+    (msg: WsServerMessage) => {
+      if (msg.type === "state_change") {
+        const raw = msg.state || "";
+        if (raw === "listening") {
+          return; // Only recognition.onstart means the microphone is listening.
+        } else if (raw === "processing") {
+          setVoiceState("Thinking");
+          setActivityDetail("Processing query");
+        } else if (raw === "searching_vehicles") {
+          setVoiceState("Thinking");
+          setActivityDetail("Searching vehicles");
+        } else if (raw === "calculating") {
+          setVoiceState("Thinking");
+          setActivityDetail("Calculating pricing & EMI");
+        } else if (raw === "awaiting_confirmation") {
+          setVoiceState("Thinking");
+          setActivityDetail("Checking slot availability");
+        } else if (raw === "speaking") {
+          setVoiceState("Speaking");
+        } else if (raw === "interrupted") {
+          voiceAudioEngine.stopPlayback();
+          setActivityDetail("Interrupted");
+        } else if (raw === "ended") {
+          setVoiceState("Disconnected");
+          setActivityDetail(null);
+        }
+        return;
+      }
+
+      if (msg.type === "memory_updated" && msg.memory?.user_intent) {
+        pendingWsMetaRef.current.intent = msg.memory.user_intent;
+        return;
+      }
+
+      if (msg.type === "vehicle_cards" && Array.isArray(msg.vehicles)) {
+        pendingWsMetaRef.current.vehicles = msg.vehicles;
+        return;
+      }
+
+      if (msg.type === "agent_transcript" && msg.text) {
+        reply.current = msg.text;
+        const turnId = nextId("a");
+        pendingWsMetaRef.current.lastAssistantTurnId = turnId;
+        onAppendTurn({
+          id: turnId,
+          sender: "assistant",
+          text: msg.text,
+          timestamp: new Date().toISOString(),
+          vehicles: pendingWsMetaRef.current.vehicles || [],
+          intent: pendingWsMetaRef.current.intent,
+        });
+        pendingWsMetaRef.current = { lastAssistantTurnId: turnId };
+        return;
+      }
+
+      if (msg.type === "audio_chunk" || msg.type === "audio_unavailable") {
+        const text = reply.current;
+        reply.current = "";
+        if (text) void speakResponseText(text, msg.data, msg.provider, msg.mime_type, msg.provider_status, msg.error_detail);
+        return;
+      }
+
+      if (msg.type === "error") {
+        pending.current = false;
+        reply.current = "";
+        if (msg.code === "transcript_required") {
+          setVoiceError("No speech recognized. Please speak clearly or type your question.");
+          setVoiceState("Listening");
+        } else {
+          setVoiceError(msg.message || "Voice stream error occurred.");
+          setVoiceState("Error");
+        }
+      }
+    },
+    [onAppendTurn, speakResponseText]
+  );
+
+  const handleWsMessageRef = useRef(handleWsServerMessage);
+  useEffect(() => {
+    handleWsMessageRef.current = handleWsServerMessage;
+  }, [handleWsServerMessage]);
+
+  const connectWebSocket = async () => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return;
+    const epoch = generation.current;
+    const sid = await ensureBackendSessionId();
+    if (!active.current || epoch !== generation.current) return;
+    await new Promise<void>((resolve) => {
+      const ws = new WebSocket(`${getWebSocketOrigin()}/api/v1/voice/stream/${sid}`);
+      wsRef.current = ws;
+      const timer = window.setTimeout(() => { ws.close(); resolve(); }, 4500);
+      const done = () => { window.clearTimeout(timer); resolve(); };
+      ws.onopen = done;
+      ws.onmessage = (evt) => {
+        if (wsRef.current === ws) handleWsMessageRef.current(JSON.parse(evt.data));
+      };
+      ws.onclose = () => {
+        done();
+        if (wsRef.current !== ws) return;
+        wsRef.current = null;
+        setProviderNotice("Voice connection lost. Using HTTP until the next microphone start.");
+        if (pending.current && !reply.current && !ws.bufferedAmount && !playing.current) {
+          pending.current = false;
+          setVoiceState("Error");
+          setVoiceError("Connection lost. Check the result before retrying.");
+        } else if (reply.current) {
+          const text = reply.current;
+          reply.current = "";
+          void speakResponseText(text);
+        }
+      };
+    });
+  };
+
+  const sendQueryHttpFallback = useCallback(
+    async (trimmed: string) => {
+      const epoch = generation.current;
+      const lower = trimmed.toLowerCase();
+      setVoiceState("Thinking");
+      if (lower.includes("emi") || lower.includes("loan") || lower.includes("finance")) {
+        setActivityDetail("Calculating");
+      } else if (lower.includes("test drive") || lower.includes("appointment")) {
+        setActivityDetail("Checking slots");
+      } else if (
+        lower.includes("suv") ||
+        lower.includes("car") ||
+        lower.includes("bike") ||
+        lower.includes("under") ||
+        lower.includes("compare")
+      ) {
+        setActivityDetail("Searching vehicles");
+      } else {
+        setActivityDetail("Consulting AWY");
+      }
+
+      const sid = await ensureBackendSessionId();
+      const linkedCustomerId =
+        typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
+
+      const res = await fetch(`${API_V1_BASE}/voice/text`, {
+        signal: AbortSignal.timeout(35000),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: sid,
+          text: trimmed,
+          synthesize_audio: !isMutedRef.current,
+          language,
+          customer_id: linkedCustomerId || null,
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(`Request failed (${res.status})`);
+      }
+      const json = await res.json();
+      if (generation.current !== epoch) return;
+      const data = json.data || {};
+      if (!data.response_text) throw new Error("Empty response");
+      const replyText = data.response_text;
+
+      onAppendTurn({
+        id: nextId("a"),
+        sender: "assistant",
+        text: replyText,
+        timestamp: new Date().toISOString(),
+        vehicles: data.recommended_vehicles || [],
+        intent: data.session_memory?.user_intent,
+      });
+
+      await speakResponseText(
+        replyText,
+        data.audio_base64,
+        data.audio_provider,
+        data.audio_content_type,
+        data.provider_status,
+        data.error_detail
+      );
+    },
+    [ensureBackendSessionId, language, onAppendTurn, speakResponseText]
   );
 
   const sendQuery = useCallback(
-    async (rawText: string) => {
+    async (rawText: string, viaVoice = false) => {
       const trimmed = rawText.trim();
-      if (!trimmed) return;
+      if (!trimmed || pending.current) return;
+      const epoch = generation.current;
+      if (!agentConvRef.current) {
+        pending.current = true;
+        stopMicrophoneCapture();
+        voiceAudioEngine.stopPlayback();
+      }
 
+      voiceAudioEngine.unlockAudio();
       setVoiceError(null);
       setInputText("");
       onAppendTurn({
         id: nextId("u"),
         sender: "user",
         text: trimmed,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        timestamp: new Date().toISOString(),
       });
 
-      const lower = trimmed.toLowerCase();
-      if (lower.includes("emi") || lower.includes("loan") || lower.includes("finance")) {
-        setVoiceState("Calculating");
-      } else if (lower.includes("test drive") || lower.includes("appointment")) {
-        setVoiceState("Awaiting confirmation");
-      } else if (lower.includes("suv") || lower.includes("car") || lower.includes("bike") || lower.includes("under") || lower.includes("compare")) {
-        setVoiceState("Searching vehicles");
-      } else {
-        setVoiceState("Processing");
+      if (agentConvRef.current) {
+        setVoiceState("Thinking");
+        setActivityDetail("ElevenLabs Live Agent");
+        try {
+          agentConvRef.current.sendUserMessage(trimmed);
+          return;
+        } catch {
+          // Fall through cleanly if agent session closed
+        }
+      }
+
+      const ws = wsRef.current;
+      const linkedCustomerId =
+        typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
+
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        setVoiceState("Thinking");
+        ws.send(
+          JSON.stringify(
+            viaVoice
+              ? {
+                  type: "audio_chunk",
+                  is_final: true,
+                  transcript: trimmed,
+                  synthesize_audio: !isMutedRef.current,
+                  language,
+                  customer_id: linkedCustomerId || null,
+                }
+              : {
+                  type: "text_input",
+                  text: trimmed,
+                  synthesize_audio: !isMutedRef.current,
+                  language,
+                  customer_id: linkedCustomerId || null,
+                }
+          )
+        );
+        return;
       }
 
       try {
-        const linkedCustomerId =
-          typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
-        const res = await fetch(`${API_V1_BASE}/voice/text`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            session_id: sessionId,
-            text: trimmed,
-            language,
-            customer_id: linkedCustomerId || null,
-          }),
-        });
-        if (!res.ok) {
-          throw new Error(`Request failed (${res.status})`);
-        }
-        const json = await res.json();
-        const data = json.data || {};
-
-        onAppendTurn({
-          id: nextId("a"),
-          sender: "assistant",
-          text: data.response_text || "I have processed your automotive request.",
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          vehicles: data.recommended_vehicles || [],
-          intent: data.session_memory?.user_intent,
-        });
-
-        playAudioIfAvailable(data.audio_base64, data.audio_provider);
+        await sendQueryHttpFallback(trimmed);
       } catch {
+        if (epoch !== generation.current) return;
+        pending.current = false;
         setVoiceState("Error");
-        setVoiceError("Unable to reach the AWY assistant backend. Please ensure the API server is running.");
+        setActivityDetail(null);
+        setVoiceError("Unable to reach the AWY assistant backend. Ensure port 8000 is running.");
         onAppendTurn({
           id: nextId("a"),
           sender: "assistant",
           text: "The AWY backend is currently unreachable. Please check your connection and try again.",
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          timestamp: new Date().toISOString(),
         });
       }
     },
-    [language, onAppendTurn, playAudioIfAvailable, sessionId]
+    [language, onAppendTurn, sendQueryHttpFallback, stopMicrophoneCapture]
   );
 
   useEffect(() => {
@@ -268,100 +597,282 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     return () => window.clearTimeout(timer);
   }, [externalPrompt, onClearExternalPrompt, sendQuery]);
 
-  const startVoiceCapture = async () => {
+  const tryStartElevenLabsAgentSdk = async (selectedMic: string): Promise<boolean> => {
+    const epoch = generation.current;
+    try {
+      const sessRes = await fetch(`${API_V1_BASE}/voice/elevenlabs/session`, {
+        method: "POST",
+      });
+      if (!sessRes.ok) return false;
+      const sessJson = await sessRes.json();
+      const sessData = sessJson.data || {};
+      const conversationToken: string | undefined = sessData.conversation_token || undefined;
+      const signedUrl: string | undefined = sessData.signed_url || undefined;
+
+      if (!conversationToken && !signedUrl) {
+        setProviderNotice(
+          `ElevenLabs Live Agent unavailable (${sessData.provider_status || "unconfigured"}); active on AWY real-time voice pipeline.`
+        );
+        return false;
+      }
+
+      const sid = await ensureBackendSessionId();
+      if (epoch !== generation.current) return false;
+      const commonCallbacks = {
+        inputDeviceId: selectedMic || undefined,
+        onStatusChange: ({ status }: { status: Status }) => {
+          if (generation.current !== epoch) return;
+          if (status === "connecting") setVoiceState("Connecting");
+          else if (status === "connected") {
+            setVoiceState("Listening");
+            setActivityDetail("ElevenLabs Live Agent");
+          } else if (status === "disconnected" || status === "disconnecting") {
+            setVoiceState("Disconnected");
+            setActivityDetail(null);
+          }
+        },
+        onModeChange: ({ mode }: { mode: Mode }) => {
+          if (generation.current !== epoch) return;
+          setVoiceState(mode === "speaking" ? "Speaking" : "Listening");
+        },
+        onMessage: (payload: MessagePayload) => {
+          if (generation.current !== epoch) return;
+          if (!payload?.message?.trim()) return;
+          onAppendTurn({
+            id: nextId(payload.role === "user" ? "u" : "a"),
+            sender: payload.role === "user" ? "user" : "assistant",
+            text: payload.message,
+            timestamp: new Date().toISOString(),
+          });
+        },
+        onError: (errMsg: string) => {
+          if (generation.current !== epoch) return;
+          setVoiceError(errMsg || "ElevenLabs Live Agent error.");
+          setVoiceState("Error");
+        },
+        onDisconnect: () => {
+          if (generation.current !== epoch) return;
+          agentConvRef.current = null;
+          setVoiceState("Disconnected");
+          setActivityDetail(null);
+        },
+        clientTools: {
+          query_awy_assistant: async (params: { query?: string; text?: string }) => {
+            const q = String(params?.query || params?.text || "").trim();
+            if (!q) return "No query provided.";
+            const linkedCustomerId =
+              typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
+            const r = await fetch(`${API_V1_BASE}/voice/agent-tool`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                session_id: sid,
+                text: q,
+                language: languageRef.current,
+                customer_id: linkedCustomerId || null,
+              }),
+            });
+            const j = await r.json();
+            const d = j.data || {};
+            if (Array.isArray(d.recommended_vehicles) && d.recommended_vehicles.length > 0) {
+              onAppendTurn({
+                id: nextId("a"),
+                sender: "assistant",
+                text: d.response_text || "Verified catalog matches:",
+                timestamp: new Date().toISOString(),
+                vehicles: d.recommended_vehicles,
+                intent: d.session_memory?.user_intent,
+              });
+            }
+            return d.response_text || "Completed via AWY.";
+          },
+        },
+      };
+
+      const conv = conversationToken
+        ? await Conversation.startSession({
+            conversationToken,
+            connectionType: "webrtc",
+            ...commonCallbacks,
+          })
+        : await Conversation.startSession({
+            signedUrl: signedUrl!,
+            connectionType: "websocket",
+            ...commonCallbacks,
+          });
+
+      if (epoch !== generation.current) { await conv.endSession(); return false; }
+      agentConvRef.current = conv;
+      setVoiceState("Listening");
+      setActivityDetail("ElevenLabs Live Agent");
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const startVoiceCapture = async (resuming = false) => {
+    const epoch = ++generation.current;
+    active.current = true;
+    voiceAudioEngine.unlockAudio();
     setVoiceError(null);
-    stopPlayback();
+    setProviderNotice(null);
+    voiceAudioEngine.stopPlayback();
+    stopMicrophoneCapture();
 
     if (typeof window === "undefined") return;
+    const selectedMic = getSelectedMicDeviceId();
+    const prefs = getStoredVoicePrefs();
+
+    setVoiceState("Connecting");
+    setActivityDetail("Initializing audio");
+
+    // 1. Attempt ElevenLabs Live Agent SDK (@elevenlabs/client) when enabled & authorized
+    if (!resuming && prefs.preferAgentSdk) {
+      const startedSdk = await tryStartElevenLabsAgentSdk(selectedMic);
+      if (startedSdk || epoch !== generation.current) return;
+    }
+
+    // 2. AWY Real-Time Pipeline: Mic Monitor + SpeechRecognition + Bidirectional WebSocket
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setVoiceError("Microphone access is unavailable in this browser context. Use text input below.");
+      setVoiceState("Error");
+      setActivityDetail(null);
+      return;
+    }
+
+    let monitorHandle: MicMonitorHandle | null = null;
+    try {
+      await connectWebSocket();
+      if (epoch !== generation.current) return;
+      monitorHandle = await startMicLevelMonitor(selectedMic || undefined, setMicLevel);
+      if (epoch !== generation.current) { monitorHandle.stop(); return; }
+      micMonitorRef.current = monitorHandle;
+    } catch {
+      if (epoch !== generation.current) return;
+      setVoiceError("Microphone permission denied or device busy. Allow mic access or choose another device in Voice Config.");
+      setVoiceState("Error");
+      setActivityDetail(null);
+      return;
+    }
+
+
+
     const SpeechRec =
       (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
       (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
 
     if (!SpeechRec) {
-      setVoiceError("Browser speech recognition is unavailable on this device. Please type your query below.");
-      setVoiceState("Ready");
+      stopMicrophoneCapture();
+      setVoiceError(
+        "Live browser SpeechRecognition API is unavailable in this browser (use Chrome/Edge or configure ElevenLabs Agent convai_write). You can type below."
+      );
+      setVoiceState("Disconnected");
+      setActivityDetail(null);
       return;
     }
 
+    const recognition = new SpeechRec();
+    recognition.lang = language === "ml" ? "ml-IN" : "en-IN";
+    recognition.interimResults = true;
+    recognition.continuous = false;
+
+    let finalCaptured = false;
+
+    recognition.onstart = () => {
+      setVoiceState("Listening");
+      setActivityDetail("Microphone live");
+    };
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      let finalText = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const resItem = event.results[i];
+        const piece = resItem?.[0]?.transcript || "";
+        if (resItem.isFinal) {
+          finalText += piece;
+        } else {
+          interim += piece;
+        }
+      }
+      setInterimTranscript(interim.trim());
+      if (finalText.trim()) {
+        finalCaptured = true;
+        setInterimTranscript("");
+        stopMicrophoneCapture();
+        void sendQuery(finalText.trim(), true);
+      }
+    };
+
+    recognition.onerror = (ev) => {
+      stopMicrophoneCapture();
+      if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
+        setVoiceError("Microphone permission denied. Allow microphone access or type your message.");
+        setVoiceState("Error");
+      } else if (ev?.error === "no-speech") {
+        setVoiceError("No speech detected. Check your selected mic in Voice Config or speak closer.");
+        finishPlayback();
+      } else {
+        setVoiceError(`Voice capture stopped (${ev?.error || "interrupted"}). Retry or use text input.`);
+        setVoiceState("Disconnected");
+      }
+      setActivityDetail(null);
+    };
+
+    recognition.onend = () => {
+      recognitionRef.current = null;
+      if (!finalCaptured) {
+        stopMicrophoneCapture();
+        finishPlayback();
+      }
+    };
+
+    recognitionRef.current = recognition;
     try {
-      setVoiceState("Connecting");
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach((t) => t.stop());
-      }
-
-      // Open live WebSocket session if not already open for state synchronization
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        try {
-          const ws = new WebSocket(`${getWebSocketOrigin()}/api/v1/voice/stream/${sessionId}`);
-          wsRef.current = ws;
-          ws.onerror = () => {
-            wsRef.current = null;
-          };
-        } catch {
-          // Typed HTTP endpoint remains available
-        }
-      }
-
-      const recognition = new SpeechRec();
-      recognition.lang = language === "ml" ? "ml-IN" : "en-IN";
-      recognition.interimResults = false;
-      recognition.continuous = false;
-
-      recognition.onstart = () => {
-        setVoiceState("Listening");
-      };
-      recognition.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          void sendQuery(transcript);
-        } else {
-          setVoiceState("Ready");
-        }
-      };
-      recognition.onerror = (ev) => {
-        if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
-          setVoiceError("Microphone permission denied. Allow microphone access or type your message.");
-          setVoiceState("Error");
-        } else if (ev?.error === "no-speech") {
-          setVoiceError("No speech detected. Try speaking again or type your query.");
-          setVoiceState("Ready");
-        } else {
-          setVoiceError("Voice recognition interrupted. You can retry or use text input.");
-          setVoiceState("Ready");
-        }
-      };
-      recognition.onend = () => {
-        recognitionRef.current = null;
-        setVoiceState((prev) => (prev === "Listening" ? "Ready" : prev));
-      };
-
-      recognitionRef.current = recognition;
       recognition.start();
     } catch {
-      setVoiceError("Microphone permission is required for voice input. Use text input anytime.");
+      stopMicrophoneCapture();
+      setVoiceError("Could not start speech recognition. Click Voice again or use text input.");
       setVoiceState("Error");
     }
   };
 
+  useEffect(() => {
+    resume.current = () => {
+      if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = window.setTimeout(() => {
+        if (active.current && !pending.current && !recognitionRef.current) void startVoiceCapture(true);
+      }, 300);
+    };
+  });
+
   const handleInterruptOrStop = () => {
-    stopPlayback();
-    stopMicrophone();
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "interrupt" }));
-    }
-    setVoiceState("Interrupted");
-    window.setTimeout(() => setVoiceState("Ready"), 400);
+    generation.current++;
+    active.current = false;
+    playing.current = false;
+    pending.current = false;
+    reply.current = "";
+    pendingWsMetaRef.current = {};
+    if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
+    voiceAudioEngine.stopPlayback();
+    stopMicrophoneCapture();
+    void closeAgentConversation();
+    const ws = wsRef.current;
+    wsRef.current = null;
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "interrupt" }));
+    ws?.close();
+    setActivityDetail(null);
+    setVoiceState("Disconnected");
   };
 
   const handleFeedback = async (turn: ConversationTurn, rating: "positive" | "negative") => {
-    onRateTurn(turn.id, rating);
     try {
-      await fetch(`${API_V1_BASE}/operations/feedback`, {
+      const result = await fetch(`${API_V1_BASE}/operations/feedback`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          session_id: sessionId,
+          session_id: await ensureBackendSessionId(),
           query: conversation[Math.max(0, conversation.indexOf(turn) - 1)]?.text || turn.text,
           response_text: turn.text,
           rating,
@@ -369,8 +880,10 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           language,
         }),
       });
+      if (!result.ok) throw new Error();
+      onRateTurn(turn.id, rating);
     } catch {
-      // ignore non-blocking feedback error
+      setVoiceError("Feedback was not saved. Please retry.");
     }
   };
 
@@ -381,31 +894,33 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          conversation_id: sessionId,
-          user_input: "I want to talk to a human dealership advisor.",
+          conversation_id: await ensureBackendSessionId(),
+          user_input: "I want to talk to a human dealership advisor",
           language,
-          dealership_id: "apex-kerala-01",
         }),
       });
       const json = await res.json();
-      setHandoffStatus(json.data?.response_text || "Escalated to dealership advisor.");
+      if (!res.ok || !json.data?.response_text) throw new Error();
+      setHandoffStatus(json.data.response_text);
     } catch {
-      setHandoffStatus("Unable to reach dealership escalation service right now.");
+      setHandoffStatus("Could not reach dealership handoff endpoint right now.");
     }
   };
 
-  const stateBadgeStyle: Record<VoiceLifecycleState, string> = {
-    Ready: "bg-slate-100 text-slate-700",
+  const stateBadgeStyle: Record<VoiceConnectionState, string> = {
+    Disconnected: "bg-slate-100 text-slate-600",
     Connecting: "bg-amber-50 text-amber-700",
     Listening: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200",
-    Processing: "bg-blue-50 text-blue-700",
-    "Searching vehicles": "bg-blue-50 text-blue-700",
-    Calculating: "bg-blue-50 text-blue-700",
-    "Awaiting confirmation": "bg-amber-50 text-amber-700",
+    Thinking: "bg-blue-50 text-blue-700",
     Speaking: "bg-emerald-50 text-emerald-700",
-    Interrupted: "bg-slate-100 text-slate-600",
     Error: "bg-red-50 text-red-700",
   };
+
+  const isActiveVoice =
+    voiceState === "Connecting" ||
+    voiceState === "Listening" ||
+    voiceState === "Speaking" ||
+    voiceState === "Thinking";
 
   return (
     <div className="mx-auto flex h-full max-w-5xl flex-col px-4 py-6 sm:px-6 lg:px-8">
@@ -426,16 +941,21 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${stateBadgeStyle[voiceState]}`}
+            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${stateBadgeStyle[voiceState]}`}
             aria-live="polite"
           >
+            <span className="h-1.5 w-1.5 rounded-full bg-current" />
             {voiceState}
+            {activityDetail ? ` • ${activityDetail}` : ""}
           </span>
           <button
             type="button"
             onClick={() => {
               setIsMuted((prev) => !prev);
-              if (!isMuted) stopPlayback();
+              if (!isMuted && voiceState === "Speaking" && !agentConvRef.current) {
+                voiceAudioEngine.stopPlayback();
+                finishPlayback();
+              }
             }}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
@@ -443,7 +963,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenVoiceSettings}
+            onClick={() => { handleInterruptOrStop(); onOpenVoiceSettings(); }}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             Voice Config
@@ -451,7 +971,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {conversation.length > 0 && (
             <button
               type="button"
-              onClick={onClearConversation}
+              onClick={() => {
+                handleInterruptOrStop();
+                backendSessionIdRef.current = null;
+                sessionStorage.removeItem("awy_session");
+                onClearConversation();
+              }}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               New Session
@@ -460,14 +985,42 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </div>
       </div>
 
+      {micLevel > 0 && (
+        <div className="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-2">
+          <div className="flex items-center justify-between text-[11px] font-medium text-indigo-800">
+            <span>{interimTranscript ? `Listening: "${interimTranscript}"` : "Listening to microphone..."}</span>
+            <span>Mic input: {micLevel}%</span>
+          </div>
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-indigo-100">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-75"
+              style={{ width: `${micLevel}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {providerNotice && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800">
+          <span>{providerNotice}</span>
+          <button
+            type="button"
+            onClick={() => setProviderNotice(null)}
+            className="font-semibold text-amber-900 hover:underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {voiceError && (
-        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
           {voiceError}
         </div>
       )}
 
       {handoffStatus && (
-        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800">
+        <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800">
           {handoffStatus}
         </div>
       )}
@@ -485,7 +1038,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                   key={q}
                   type="button"
                   onClick={() => void sendQuery(q)}
-                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-left text-xs font-medium text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/50 transition"
+                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-left text-xs font-medium text-slate-800 transition hover:border-indigo-300 hover:bg-indigo-50/50"
                 >
                   {q}
                 </button>
@@ -502,20 +1055,36 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                 <div
                   className={`max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
                     turn.sender === "user"
-                      ? "bg-indigo-600 text-white"
-                      : "border border-slate-200 bg-white text-slate-800"
+                      ? "bg-slate-900 text-white"
+                      : "border border-slate-200 bg-white text-slate-800 shadow-2xs"
                   }`}
                 >
-                  <p>{turn.text}</p>
-                  <div className="mt-1.5 flex items-center justify-between gap-4 text-[11px] opacity-75">
-                    <span>{turn.timestamp}</span>
+                  <p className="whitespace-pre-line">{turn.text}</p>
+                  <div
+                    className={`mt-2 flex items-center justify-between gap-4 text-[11px] ${
+                      turn.sender === "user" ? "text-slate-300" : "text-slate-400"
+                    }`}
+                  >
+                    <span>
+                      {Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleTimeString()}
+                      {turn.intent ? ` • ${turn.intent}` : ""}
+                    </span>
                     {turn.sender === "assistant" && (
                       <span className="flex items-center space-x-2">
                         <button
                           type="button"
+                          onClick={() => void speakResponseText(turn.text)}
+                          className="rounded px-1.5 py-0.5 text-slate-600 hover:bg-slate-100"
+                        >
+                          Replay Speech
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleFeedback(turn, "positive")}
                           className={`rounded px-1.5 py-0.5 ${
-                            turn.feedbackRating === "positive" ? "bg-emerald-100 text-emerald-700 font-semibold" : "hover:bg-slate-100"
+                            turn.feedbackRating === "positive"
+                              ? "bg-emerald-50 font-semibold text-emerald-700"
+                              : "hover:bg-slate-100"
                           }`}
                         >
                           Helpful
@@ -524,10 +1093,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                           type="button"
                           onClick={() => void handleFeedback(turn, "negative")}
                           className={`rounded px-1.5 py-0.5 ${
-                            turn.feedbackRating === "negative" ? "bg-red-100 text-red-700 font-semibold" : "hover:bg-slate-100"
+                            turn.feedbackRating === "negative"
+                              ? "bg-red-50 font-semibold text-red-700"
+                              : "hover:bg-slate-100"
                           }`}
                         >
-                          Needs Review
+                          Needs Work
                         </button>
                       </span>
                     )}
@@ -622,7 +1193,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             className="min-w-[180px] flex-1 px-2 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
           />
 
-          {voiceState === "Listening" || voiceState === "Speaking" ? (
+          {voiceState === "Speaking" && (
+            <button type="button" onClick={() => { handleInterruptOrStop(); void startVoiceCapture(); }}>
+              Interrupt
+            </button>
+          )}
+          {isActiveVoice ? (
             <button
               type="button"
               onClick={handleInterruptOrStop}
@@ -644,7 +1220,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
           <button
             type="submit"
-            disabled={!inputText.trim() || voiceState === "Processing" || voiceState === "Searching vehicles"}
+            disabled={!inputText.trim() || voiceState === "Thinking"}
             className="inline-flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             <span>Send</span>
@@ -653,9 +1229,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </form>
 
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
-          <span>
-            Grounded in verified catalog records • Saved vehicles: {favourites.length}
-          </span>
+          <span>Grounded in verified catalog records • Saved vehicles: {favourites.length}</span>
           <button
             type="button"
             onClick={() => void handleRequestHumanAdvisor()}

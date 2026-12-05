@@ -1,7 +1,3 @@
-import io
-import math
-import wave
-import struct
 import base64
 import uuid
 import asyncio
@@ -54,28 +50,7 @@ class VoiceService:
     def __init__(self):
         self.sessions: Dict[str, VoiceSession] = {}
         self.gemini_client = None
-        self.feedback_records: List[Dict[str, Any]] = [
-            {
-                "id": "fb-1",
-                "timestamp": "2026-10-21T07:20:00Z",
-                "query": "Research recent breakthroughs in multimodal reasoning models",
-                "response_text": "I have synthesized recent findings on multimodal reasoning models: frontier architectures combine dense visual encoders with native token-level cross-attention.",
-                "rating": "positive",
-                "category": "accuracy",
-                "notes": "Accurate synthesis and rapid tool execution.",
-                "language": "en"
-            },
-            {
-                "id": "fb-2",
-                "timestamp": "2026-10-21T08:15:00Z",
-                "query": "മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകളെക്കുറിച്ച് വിശദീകരിക്കാമോ?",
-                "response_text": "തീർച്ചയായും! മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകൾ ചിത്രങ്ങളും ടെക്സ്റ്റും ഒരേസമയം അപഗ്രഥിച്ച് കൃത്യമായ തീരുമാനങ്ങൾ കൈക്കൊള്ളാൻ സഹായിക്കുന്നു.",
-                "rating": "positive",
-                "category": "malayalam_fluency",
-                "notes": "Natural Malayalam phrasing.",
-                "language": "ml"
-            }
-        ]
+        self.feedback_records: List[Dict[str, Any]] = []
         self._init_gemini()
 
     def _init_gemini(self):
@@ -84,11 +59,15 @@ class VoiceService:
                 self.gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
                 logger.info("Google GenAI client initialized successfully.")
             except Exception as e:
-                logger.warning(f"Could not initialize Google GenAI client: {e}")
+                logger.warning(f"Could not initialize Google GenAI client: {type(e).__name__}")
         else:
             logger.info("Running VoiceService in local deterministic mode (no GEMINI_API_KEY provided).")
 
     def create_session(self, language: str = "en", dealership_id: str = "apex-kerala-01") -> VoiceSession:
+        now = datetime.now(timezone.utc)
+        for key, item in list(self.sessions.items()):
+            if item.websocket is None and (now - item.last_active).total_seconds() > 1800:
+                self.close_session(key)
         session_id = str(uuid.uuid4())
         session = VoiceSession(session_id=session_id, language=language, dealership_id=dealership_id)
         self.sessions[session_id] = session
@@ -96,6 +75,18 @@ class VoiceService:
 
     def get_session(self, session_id: str) -> Optional[VoiceSession]:
         return self.sessions.get(session_id)
+
+    def get_or_create_session(
+        self, session_id: str, language: str = "en", dealership_id: str = "apex-kerala-01"
+    ) -> VoiceSession:
+        existing = self.sessions.get(session_id)
+        if existing is not None:
+            if language:
+                existing.language = language
+            return existing
+        session = VoiceSession(session_id=session_id, language=language, dealership_id=dealership_id)
+        self.sessions[session_id] = session
+        return session
 
     def close_session(self, session_id: str):
         if session_id in self.sessions:
@@ -144,61 +135,31 @@ class VoiceService:
             "failed": 0,
         }
 
-    def generate_speech_wav(self, text: str, sample_rate: int = 16000) -> bytes:
+    async def synthesize_speech_detailed(
+        self, text: str, voice_id: Optional[str] = None, model_id: Optional[str] = None, force_native: bool = False
+    ) -> Tuple[Optional[bytes], str, str, float, str, Optional[str]]:
         """
-        Synthesizes an audible audio tone pattern representing conversational speech cadence.
-        Generates genuine 16kHz mono 16-bit PCM WAV audio for browser playback.
+        Synthesizes real speech using ElevenLabs TTS when configured.
+        Never disguises synthetic sine tones as spoken audio; when unavailable,
+        returns structured provider status and error details for client fallback.
         """
-        duration = min(max(len(text) * 0.05, 1.2), 6.0)
-        num_samples = int(sample_rate * duration)
-        raw_samples = bytearray()
+        if not force_native and elevenlabs_service.is_configured():
+            audio_bytes, mime, latency, status_code, err_detail = await elevenlabs_service.synthesize_speech_detailed(
+                text, voice_id=voice_id, model_id=model_id
+            )
+            if audio_bytes:
+                return audio_bytes, mime, "elevenlabs", latency, "ok", None
+            return None, "text/plain", "unconfigured", latency, status_code, err_detail
 
-        words = text.split()
-        num_words = max(len(words), 1)
-        word_duration = duration / num_words
-
-        base_freq = 190.0
-        for i in range(num_samples):
-            t = float(i) / sample_rate
-            inflection = 1.0 + 0.15 * math.sin(2 * math.pi * 3.5 * t) + 0.08 * math.cos(2 * math.pi * 1.8 * t)
-            freq = base_freq * inflection
-
-            formant1 = math.sin(2 * math.pi * freq * t)
-            formant2 = 0.5 * math.sin(2 * math.pi * freq * 2.0 * t)
-            formant3 = 0.25 * math.sin(2 * math.pi * freq * 3.0 * t)
-            sample_val = (formant1 + formant2 + formant3) / 1.75
-
-            syllable_env = 0.5 + 0.5 * math.sin(2 * math.pi * (num_words * 2.5) * t)
-            envelope = math.sin(math.pi * (i / num_samples)) * syllable_env
-            final_sample = int(sample_val * envelope * 16000)
-            final_sample = max(-32768, min(32767, final_sample))
-
-            raw_samples.extend(struct.pack("<h", final_sample))
-
-        wav_io = io.BytesIO()
-        with wave.open(wav_io, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)
-            wav_file.setframerate(sample_rate)
-            wav_file.writeframes(raw_samples)
-
-        return wav_io.getvalue()
+        return None, "text/plain", "unconfigured", 0.0, "unconfigured", "ELEVENLABS_API_KEY is not configured."
 
     async def synthesize_speech(
         self, text: str, voice_id: Optional[str] = None, force_native: bool = False
     ) -> Tuple[Optional[bytes], str, str, float]:
-        """
-        Synthesizes real speech using ElevenLabs TTS when configured.
-        Never disguises synthetic sine tones as spoken audio; when no TTS provider
-        is configured, returns (None, 'text/plain', 'unconfigured', latency) so
-        the client cleanly handles browser speech or text display.
-        """
-        if not force_native and elevenlabs_service.is_configured():
-            audio_bytes, mime, latency = await elevenlabs_service.synthesize_speech(text, voice_id=voice_id)
-            if audio_bytes:
-                return audio_bytes, mime, "elevenlabs", latency
-
-        return None, "text/plain", "unconfigured", 0.0
+        audio_bytes, mime, provider, latency, _, _ = await self.synthesize_speech_detailed(
+            text=text, voice_id=voice_id, force_native=force_native
+        )
+        return audio_bytes, mime, provider, latency
 
     async def process_user_intent(
         self, text: str, language: str = "en", session_id: Optional[str] = None
@@ -255,7 +216,7 @@ class VoiceService:
         )
 
         # 2. Try Gemini API with strict vehicle grounding if available
-        if self.gemini_client:
+        if self.gemini_client and not v_resp:
             try:
                 # Format retrieved vehicle records for grounding
                 grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
@@ -284,7 +245,7 @@ class VoiceService:
 
                 combined_content = f"{conversation_context}User Query: {text}"
 
-                response = self.gemini_client.models.generate_content(
+                response = await asyncio.wait_for(self.gemini_client.aio.models.generate_content(
                     model=settings.GEMINI_MODEL,
                     contents=combined_content,
                     config=genai_types.GenerateContentConfig(
@@ -292,7 +253,7 @@ class VoiceService:
                         temperature=0.2,
                         max_output_tokens=800,
                     )
-                )
+                ), timeout=12)
                 if response and response.text:
                     resp_text = response.text.strip()
                     tool_trace = v_tool or {
@@ -307,7 +268,7 @@ class VoiceService:
                         session.conversation_history.append({"role": "assistant", "content": resp_text})
                     return resp_text, v_vehicles, tool_trace, memory
             except Exception as e:
-                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {e}")
+                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {type(e).__name__}")
 
         # 3. If vehicle query was matched deterministically, return it
         if v_resp is not None:
@@ -341,7 +302,7 @@ class VoiceService:
                 include_schedule=False,
             )
             emi_val = f"₹{calc['monthly_emi']:,.0f}"
-            interest_val = f"₹{calc['total_interest']:,.0f}"
+            interest_val = f"₹{calc['total_interest_payable']:,.0f}"
             if is_malayalam:
                 resp = f"ഇൻഡിക്കേറ്റീവ് കണക്കുകൂട്ടൽ പ്രകാരം ₹10,00,000 ലോണിന് 9.5% വാർഷിക പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം {emi_val} EMI വരും (ആകെ പലിശ {interest_val})."
             else:
