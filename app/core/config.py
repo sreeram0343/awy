@@ -1,5 +1,8 @@
+from pathlib import Path
 from typing import Dict, List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -39,15 +42,15 @@ class Settings(BaseSettings):
     DEFAULT_LANGUAGE: str = "en"
     VOICE_SAMPLE_RATE: int = 16000
 
-    # ElevenLabs Voice Agent & TTS Configuration
+    # ElevenLabs TTS Configuration (Agent ID is optional and not required for TTS-only mode)
     ELEVENLABS_API_KEY: Optional[str] = None
-    ELEVENLABS_VOICE_ID: str = "21m00Tcm4TlvDq8ikWAM"
+    ELEVENLABS_VOICE_ID: Optional[str] = None
     ELEVENLABS_AGENT_ID: Optional[str] = None
     ELEVENLABS_MODEL_ID: str = "eleven_multilingual_v2"
     ELEVENLABS_API_URL: str = "https://api.elevenlabs.io/v1"
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",
         extra="ignore"
     )
@@ -72,6 +75,7 @@ class Settings(BaseSettings):
         db_url = self.get_database_url
         has_gemini = bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
         has_elevenlabs = bool(self.ELEVENLABS_API_KEY and self.ELEVENLABS_API_KEY.strip())
+        has_voice_id = bool(self.ELEVENLABS_VOICE_ID and self.ELEVENLABS_VOICE_ID.strip())
         using_default_secret = self.SECRET_KEY == "change-this-in-production-awy-secret-key-2026"
         return {
             "environment": self.active_env,
@@ -80,16 +84,27 @@ class Settings(BaseSettings):
             "embedding_model": self.EMBEDDING_MODEL,
             "services": {
                 "gemini_llm": {
+                    "provider": self.LLM_PROVIDER,
+                    "model": self.GEMINI_MODEL,
                     "configured": has_gemini,
                     "required": False,
                     "missing_vars": [] if has_gemini else ["GEMINI_API_KEY"],
                     "behavior_when_missing": "Uses deterministic LangGraph + catalog/finance tools without generative phrasing.",
                 },
                 "elevenlabs_voice": {
-                    "configured": has_elevenlabs,
+                    "provider": "elevenlabs",
+                    "configured": has_elevenlabs and has_voice_id,
+                    "has_api_key": has_elevenlabs,
+                    "voice_id": (self.ELEVENLABS_VOICE_ID or "").strip() or None,
+                    "model_id": self.ELEVENLABS_MODEL_ID,
+                    "agent_id_optional": True,
                     "required": False,
-                    "missing_vars": [] if has_elevenlabs else ["ELEVENLABS_API_KEY"],
-                    "behavior_when_missing": "Reports unconfigured; browser falls back to Web Speech / typed consultation (no fake audio).",
+                    "missing_vars": [
+                        name
+                        for name, ok in [("ELEVENLABS_API_KEY", has_elevenlabs), ("ELEVENLABS_VOICE_ID", has_voice_id)]
+                        if not ok
+                    ],
+                    "behavior_when_missing": "Reports unconfigured; text response displayed without silent browser voice substitution.",
                 },
             },
             "security": {

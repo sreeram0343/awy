@@ -13,13 +13,20 @@ from app.services.qdrant_service import qdrant_service
 async def lifespan(app: FastAPI):
     """Lifespan handler for FastAPI application lifecycle."""
     diag = settings.get_diagnostics()
+    llm_diag = diag["services"]["gemini_llm"]
+    tts_diag = diag["services"]["elevenlabs_voice"]
     logger.info(
-        "Starting %s env=%s db=%s gemini_configured=%s elevenlabs_configured=%s",
+        "Starting %s env=%s db=%s llm_provider=%s llm_model=%s llm_configured=%s tts_provider=%s voice_id=%s tts_model=%s tts_configured=%s",
         settings.PROJECT_NAME,
         diag["environment"],
         diag["database_engine"],
-        diag["services"]["gemini_llm"]["configured"],
-        diag["services"]["elevenlabs_voice"]["configured"],
+        llm_diag["provider"],
+        llm_diag["model"],
+        llm_diag["configured"],
+        tts_diag["provider"],
+        tts_diag["voice_id"] or "unconfigured",
+        tts_diag["model_id"],
+        tts_diag["configured"],
     )
     if diag["security"]["secret_key_is_default"] and settings.active_env == "production":
         logger.warning("SECRET_KEY is using the development default in production mode.")
