@@ -484,7 +484,6 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 
 
 @router.websocket("/stream/{session_id}")
-<<<<<<< HEAD
 async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     """
     Bidirectional streaming WebSocket for real-time audio input, speech output, and state synchronization.
@@ -510,78 +509,25 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
         max_payload_bytes = 262144
         max_messages = 500
         msg_count = 0
-=======
-async def voice_stream(websocket: WebSocket, session_id: str):
-    origin = websocket.headers.get("origin")
-    if origin and origin not in settings.cors_origins_list:
-        await websocket.close(code=1008)
-        return
-    try:
-        UUID(session_id)
-    except ValueError:
-        await websocket.close(code=1008)
-        return
-
-    session = voice_service.get_or_create_session(session_id)
-    if session.websocket:
-        await websocket.close(code=1008)
-        return
-
-    session.websocket = websocket
-    turn = None
-
-    async def state(value):
-        session.state = value
-        await websocket.send_json({"type": "state_change", "state": value, "session_id": session_id})
-
-    async def cancel_turn():
-        if turn is not None:
-            turn.cancel()
-            await asyncio.gather(turn, return_exceptions=True)
-
-    async def respond(req: VoiceTextRequest):
-        try:
-            await state("processing")
-            async with AsyncSessionLocal() as db:
-                reply, vehicles, tool, memory = await _run_automotive_turn(
-                    req.text, req.language, session_id, db, req.customer_id, req.consent_given
-                )
-            if tool:
-                await websocket.send_json({"type": "tool_executed", "tool": tool})
-            await websocket.send_json({"type": "memory_updated", "memory": memory})
-            await websocket.send_json({"type": "vehicle_cards", "vehicles": vehicles})
-            await websocket.send_json({"type": "agent_transcript", "text": reply})
-            audio, mime, provider, code, err_detail = None, "audio/mpeg", "muted", "muted", None
-            if req.synthesize_audio:
-                audio, mime, provider, _, code, err_detail = await voice_service.synthesize_speech_detailed(reply)
-            await websocket.send_json({
-                "type": "audio_chunk" if audio else "audio_unavailable",
-                "data": base64.b64encode(audio).decode("ascii") if audio else None,
-                "provider": provider,
-                "provider_status": code,
-                "error_detail": err_detail,
-                "mime_type": mime,
-            })
-            # Transport ready. Only the browser knows when playback actually ends.
-            await state("listening")
-        except Exception as exc:
-            logger.warning("voice.turn.failed kind=%s", type(exc).__name__)
-            await websocket.send_json({"type": "error", "code": "turn_failed", "message": "Please retry or use text."})
-
-    try:
-        await websocket.accept()
-        await state("listening")
->>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
         while True:
-            frame = await asyncio.wait_for(websocket.receive(), timeout=1800)
-            if frame["type"] == "websocket.disconnect":
-                break
-            raw = frame.get("text") or ""
-            if len(raw) > 16384:
-                await websocket.close(code=1009)
+            raw_msg = await websocket.receive_text()
+            msg_count += 1
+            if len(raw_msg.encode("utf-8")) > max_payload_bytes:
+                await websocket.send_json({
+                    "type": "error",
+                    "code": "payload_too_large",
+                    "message": "WebSocket payload exceeds 256 KB limit.",
+                })
+                continue
+            if msg_count > max_messages:
+                await websocket.send_json({
+                    "type": "error",
+                    "code": "session_limit_reached",
+                    "message": "Session message limit reached.",
+                })
+                await websocket.close(code=1008)
                 break
             try:
-<<<<<<< HEAD
                 data = json.loads(raw_msg)
             except Exception:
                 continue
@@ -642,53 +588,11 @@ async def voice_stream(websocket: WebSocket, session_id: str):
                 session.state = "ended"
                 await websocket.send_json({"type": "state_change", "state": "ended"})
                 break
-
-=======
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    raise ValueError
-                kind = data.get("type")
-                if kind in ("stop", "interrupt"):
-                    await cancel_turn()
-                    if kind == "stop":
-                        await state("ended")
-                        voice_service.close_session(session_id)
-                        break
-                    await state("interrupted")
-                    await state("listening")
-                    continue
-                if kind not in ("text_input", "audio_chunk"):
-                    raise ValueError
-                if kind == "audio_chunk" and data.get("is_final") is not True:
-                    continue
-                text = data.get("text" if kind == "text_input" else "transcript")
-                if not isinstance(text, str) or not text.strip():
-                    await websocket.send_json({"type": "error", "code": "transcript_required"})
-                    continue
-                lang = data.get("language", session.language)
-                req = VoiceTextRequest(
-                    session_id=session_id, text=text, language={"en-IN": "en", "ml-IN": "ml"}.get(lang, lang),
-                    customer_id=data.get("customer_id"), consent_given=data.get("consent_given", False),
-                    synthesize_audio=data.get("synthesize_audio", True),
-                )
-            except (ValueError, TypeError, ValidationError, RecursionError):
-                await websocket.send_json({"type": "error", "code": "invalid_input"})
-                continue
-            if turn and not turn.done():
-                await websocket.send_json({"type": "error", "code": "busy"})
-                continue
-            turn = asyncio.create_task(respond(req))
->>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
     except WebSocketDisconnect:
         pass
     except TimeoutError:
         await websocket.close(code=1001)
     finally:
-<<<<<<< HEAD
         if active_turn_task and not active_turn_task.done():
             active_turn_task.cancel()
         voice_service.close_session(session_id)
-=======
-        await cancel_turn()
-        session.websocket = None
->>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
