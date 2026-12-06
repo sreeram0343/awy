@@ -30,6 +30,10 @@ def _extract_requirements(text: str, prev_reqs: Dict[str, Any]) -> Dict[str, Any
     parsed = QueryParser.parse_query(text)
     t = text.lower()
 
+    if re.search(r"\b(?:motorcycles?|bikes?|2w)\b|ബൈക്ക്", t) and reqs.get("category") == "4W":
+        reqs = {}
+    if re.search(r"\b(?:cars?|suvs?|4w)\b|കാർ", t) and reqs.get("category") == "2W":
+        reqs = {}
     if parsed.max_price is not None:
         reqs["max_price"] = parsed.max_price
     if parsed.min_price is not None:
@@ -47,7 +51,7 @@ def _extract_requirements(text: str, prev_reqs: Dict[str, Any]) -> Dict[str, Any
         reqs["max_price"] = float(ml_price.group(1)) * 100000.0
 
     # Transmission detection (English + Malayalam)
-    if any(k in t for k in ["automatic", "amt", "cvt", "dct", "dca", "at"]) or "ഓട്ടോമാറ്റിക്" in text:
+    if re.search(r"\b(?:automatic|amt|cvt|dct|dca)\b", t) or re.search(r"\bAT\b", text) or "ഓട്ടോമാറ്റിക്" in text:
         reqs["transmission"] = "Automatic"
     elif "manual" in t or "മാനുവൽ" in text:
         reqs["transmission"] = "Manual"
@@ -64,7 +68,7 @@ def _extract_requirements(text: str, prev_reqs: Dict[str, Any]) -> Dict[str, Any
     if any(k in t for k in ["motorcycle", "bike", "two wheeler", "two-wheeler", "2w", "ബൈക്ക്"]):
         reqs["category"] = "2W"
     elif any(k in t for k in ["car", "suv", "hatchback", "sedan", "family car", "കാർ"]):
-        reqs.setdefault("category", "4W")
+        reqs["category"] = "4W"
 
     if "family" in t or "കുടുംബം" in text:
         reqs["family_use"] = True
@@ -110,7 +114,7 @@ def _classify_intent(text: str) -> str:
         return "lead_qualification"
     if any(k in t for k in ["should i buy", "worth it", "pros and cons", "suitable", "recommend between", "advice"]):
         return "customer_advocacy"
-    if any(k in t for k in ["under", "below", "budget", "looking for", "need an", "need a", "show me", "find", "വേണം", "താഴെ"]):
+    if any(k in t for k in ["under", "below", "budget", "looking for", "need an", "need a", "show me", "find", "recommend a", "daily commut", "automatic", "ഓട്ടോമാറ്റിക്", "വേണം", "താഴെ"]):
         return "vehicle_discovery"
     if any(k in t for k in ["price", "mileage", "range", "ncap", "safety", "boot", "specs", "feature", "creta", "nexon", "xuv700", "punch", "vitara", "വില", "മൈലേജ്"]):
         return "vehicle_knowledge"
@@ -178,26 +182,16 @@ class AWYOrchestrator:
                 "body_type": reqs.get("body_type"),
                 "min_ncap": reqs.get("min_ncap"),
                 "category": reqs.get("category"),
-                "limit": 10,
+                "limit": 50,
+                "transmission": reqs.get("transmission"),
+                "min_seating": 5 if reqs.get("family_use") else None,
             }
             res = await tool_executor.execute(db, "search_vehicles", tool_args, ctx)
             tool_results = list(state.get("tool_results") or [])
             tool_results.append(res.model_dump())
 
             candidates = (res.data or {}).get("vehicles", []) if res.status == "success" else []
-            # Apply deterministic automatic/manual transmission matching across AT/AMT/DCA/DCT/CVT/e-CVT
-            wanted_tx = (reqs.get("transmission") or "").lower()
-            exact_matches = []
-            for v in candidates:
-                tx = (v.get("transmission") or "").lower()
-                if wanted_tx == "automatic":
-                    if any(tok in tx for tok in ["auto", "amt", "cvt", "dct", "dca", "at", "single-speed"]):
-                        exact_matches.append(v)
-                elif wanted_tx == "manual":
-                    if "manual" in tx or "mt" in tx:
-                        exact_matches.append(v)
-                else:
-                    exact_matches.append(v)
+            exact_matches = list(candidates)
 
             # Rank by NCAP safety + mileage/EV range (weight efficiency higher when daily commute is high)
             daily_km = float(reqs.get("daily_km") or 0.0)
@@ -220,10 +214,6 @@ class AWYOrchestrator:
             if reqs.get("family_use") and exact_matches:
                 advocacy_notes.append(
                     "Prioritizing 5-seat safety ratings, airbags, and automatic ease for daily family commuting; compare rear-seat comfort and service proximity rather than paying extra for cosmetic trim packages."
-                )
-            if not exact_matches and candidates:
-                advocacy_notes.append(
-                    "No vehicles matched every mandatory filter (e.g., transmission/budget); closest alternatives are noted with mismatches."
                 )
 
             return {
@@ -271,23 +261,7 @@ class AWYOrchestrator:
                 if v["model"].lower() in t or f"{v['make']} {v['model']}".lower() in t
             ]
             if state.get("current_intent") == "vehicle_comparison" and len(matched) < 2:
-                want_2w = any(k in t for k in ["motorcycle", "motorcycles", "bike", "bikes", "2w"])
-                pool = [v for v in all_rows if (v.get("category") == "2W") == want_2w] if want_2w else all_rows
-                if len(pool) >= 2:
-                    selected = pool[:2]
-                    res = await tool_executor.execute(
-                        db,
-                        "compare_vehicles",
-                        {"vehicle_ids": [selected[0]["id"], selected[1]["id"]], "dealership_id": state["dealership_id"]},
-                        ctx,
-                    )
-                    tool_results.append(res.model_dump())
-                    compared = (res.data or {}).get("vehicles", selected[:2]) if res.status == "success" else selected[:2]
-                    return {
-                        "active_agent": "vehicle_knowledge",
-                        "selected_vehicles": compared,
-                        "tool_results": tool_results,
-                    }
+                return {"active_agent": "vehicle_knowledge", "selected_vehicles": [], "tool_results": tool_results}
             if matched:
                 selected = matched[:3]
                 res = await tool_executor.execute(
@@ -667,7 +641,7 @@ class AWYOrchestrator:
                     )
                 else:
                     names = ", ".join(
-                        f"{v['make']} {v['model']} {v['variant']} (₹{v['ex_showroom_price']/100000:.2f} Lakh, {v['transmission']}, {v.get('ncap_rating', 'N/A')}-Star NCAP)"
+                        f"{v['make']} {v['model']} {v['variant']} (₹{v['ex_showroom_price']/100000:.2f} Lakh, {v['transmission']}, {str(v['ncap_rating']) + '-Star NCAP' if v.get('ncap_rating') is not None else 'NCAP unavailable'})"
                         for v in selected[:3]
                     )
                     adv_suffix = (" " + " ".join(advocacy)) if advocacy else ""
@@ -682,6 +656,8 @@ class AWYOrchestrator:
                     f"{v1['make']} {v1['model']} (₹{v1['ex_showroom_price']/100000:.2f} Lakh, {v1.get('ncap_rating', 'N/A')}-Star NCAP) vs "
                     f"{v2['make']} {v2['model']} (₹{v2['ex_showroom_price']/100000:.2f} Lakh, {v2.get('ncap_rating', 'N/A')}-Star NCAP)."
                 )
+            elif intent == "vehicle_comparison":
+                msg = "രണ്ട് മോഡലുകൾ പറയാമോ?" if ml else "Which two vehicles would you like to compare?"
             elif intent == "finance" and evidence:
                 lines = []
                 for est in evidence:

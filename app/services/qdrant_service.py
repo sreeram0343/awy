@@ -36,7 +36,7 @@ class QdrantService:
                         client = QdrantClient(
                             url=settings.QDRANT_URL,
                             api_key=settings.QDRANT_API_KEY,
-                            timeout=3.0,
+                            timeout=10.0,
                         )
                     else:
                         client = QdrantClient(
@@ -72,7 +72,7 @@ class QdrantService:
                         client = AsyncQdrantClient(
                             url=settings.QDRANT_URL,
                             api_key=settings.QDRANT_API_KEY,
-                            timeout=3.0,
+                            timeout=10.0,
                         )
                     else:
                         client = AsyncQdrantClient(
@@ -100,6 +100,7 @@ class QdrantService:
             return {
                 "status": "healthy",
                 "mode": self._mode,
+                "target": settings.QDRANT_URL if (self._mode == "remote" and settings.QDRANT_URL) else (f"{self.host}:{self.port}" if self._mode == "remote" else "embedded_local"),
                 "host": self.host if self._mode == "remote" else "embedded_local",
                 "port": self.port if self._mode == "remote" else 0,
                 "collections": collections_list,
@@ -117,7 +118,7 @@ class QdrantService:
             }
 
     async def init_collection(self) -> bool:
-        """Create target Qdrant collection if it does not already exist."""
+        """Create target Qdrant collection and required filter payload indexes if absent."""
         try:
             client = await self.get_async_client()
             collections_res = await client.get_collections()
@@ -133,6 +134,39 @@ class QdrantService:
                     )
                 )
                 logger.info(f"Qdrant collection '{self.collection_name}' created successfully.")
+
+            if self._mode == "remote":
+                # Ensure payload indexes exist for filtered hybrid search (required by Qdrant Cloud)
+                payload_schemas = {
+                    "category": rest_models.PayloadSchemaType.KEYWORD,
+                    "fuel_type": rest_models.PayloadSchemaType.KEYWORD,
+                    "body_type": rest_models.PayloadSchemaType.KEYWORD,
+                    "abs_type": rest_models.PayloadSchemaType.KEYWORD,
+                    "make": rest_models.PayloadSchemaType.KEYWORD,
+                    "model": rest_models.PayloadSchemaType.KEYWORD,
+                    "ncap_rating": rest_models.PayloadSchemaType.FLOAT,
+                    "airbags_count": rest_models.PayloadSchemaType.INTEGER,
+                    "min_price": rest_models.PayloadSchemaType.FLOAT,
+                    "max_price": rest_models.PayloadSchemaType.FLOAT,
+                }
+                existing_schema: Dict[str, Any] = {}
+                try:
+                    info = await client.get_collection(self.collection_name)
+                    existing_schema = dict(getattr(info, "payload_schema", None) or {})
+                except Exception:
+                    existing_schema = {}
+
+                for field_name, field_type in payload_schemas.items():
+                    if field_name not in existing_schema:
+                        try:
+                            await client.create_payload_index(
+                                collection_name=self.collection_name,
+                                field_name=field_name,
+                                field_schema=field_type,
+                            )
+                        except Exception:
+                            pass
+
             return True
         except Exception as e:
             logger.error(f"Failed to initialize Qdrant collection '{self.collection_name}': {e}")

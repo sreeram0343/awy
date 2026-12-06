@@ -1,7 +1,3 @@
-import io
-import math
-import wave
-import struct
 import base64
 import uuid
 import asyncio
@@ -54,28 +50,7 @@ class VoiceService:
     def __init__(self):
         self.sessions: Dict[str, VoiceSession] = {}
         self.gemini_client = None
-        self.feedback_records: List[Dict[str, Any]] = [
-            {
-                "id": "fb-1",
-                "timestamp": "2026-10-21T07:20:00Z",
-                "query": "Research recent breakthroughs in multimodal reasoning models",
-                "response_text": "I have synthesized recent findings on multimodal reasoning models: frontier architectures combine dense visual encoders with native token-level cross-attention.",
-                "rating": "positive",
-                "category": "accuracy",
-                "notes": "Accurate synthesis and rapid tool execution.",
-                "language": "en"
-            },
-            {
-                "id": "fb-2",
-                "timestamp": "2026-10-21T08:15:00Z",
-                "query": "മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകളെക്കുറിച്ച് വിശദീകരിക്കാമോ?",
-                "response_text": "തീർച്ചയായും! മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകൾ ചിത്രങ്ങളും ടെക്സ്റ്റും ഒരേസമയം അപഗ്രഥിച്ച് കൃത്യമായ തീരുമാനങ്ങൾ കൈക്കൊള്ളാൻ സഹായിക്കുന്നു.",
-                "rating": "positive",
-                "category": "malayalam_fluency",
-                "notes": "Natural Malayalam phrasing.",
-                "language": "ml"
-            }
-        ]
+        self.feedback_records: List[Dict[str, Any]] = []
         self._init_gemini()
 
     def _init_gemini(self):
@@ -84,11 +59,15 @@ class VoiceService:
                 self.gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
                 logger.info("Google GenAI client initialized successfully.")
             except Exception as e:
-                logger.warning(f"Could not initialize Google GenAI client: {e}")
+                logger.warning(f"Could not initialize Google GenAI client: {type(e).__name__}")
         else:
             logger.info("Running VoiceService in local deterministic mode (no GEMINI_API_KEY provided).")
 
     def create_session(self, language: str = "en", dealership_id: str = "apex-kerala-01") -> VoiceSession:
+        now = datetime.now(timezone.utc)
+        for key, item in list(self.sessions.items()):
+            if item.websocket is None and (now - item.last_active).total_seconds() > 1800:
+                self.close_session(key)
         session_id = str(uuid.uuid4())
         session = VoiceSession(session_id=session_id, language=language, dealership_id=dealership_id)
         self.sessions[session_id] = session
@@ -96,6 +75,18 @@ class VoiceService:
 
     def get_session(self, session_id: str) -> Optional[VoiceSession]:
         return self.sessions.get(session_id)
+
+    def get_or_create_session(
+        self, session_id: str, language: str = "en", dealership_id: str = "apex-kerala-01"
+    ) -> VoiceSession:
+        existing = self.sessions.get(session_id)
+        if existing is not None:
+            if language:
+                existing.language = language
+            return existing
+        session = VoiceSession(session_id=session_id, language=language, dealership_id=dealership_id)
+        self.sessions[session_id] = session
+        return session
 
     def close_session(self, session_id: str):
         if session_id in self.sessions:
@@ -144,49 +135,28 @@ class VoiceService:
             "failed": 0,
         }
 
-    def generate_speech_wav(self, text: str, sample_rate: int = 16000) -> bytes:
+    async def synthesize_speech_detailed(
+        self, text: str, voice_id: Optional[str] = None, model_id: Optional[str] = None, force_native: bool = False
+    ) -> Tuple[Optional[bytes], str, str, float, str, Optional[str]]:
         """
-        Synthesizes an audible audio tone pattern representing conversational speech cadence.
-        Generates genuine 16kHz mono 16-bit PCM WAV audio for browser playback.
+        Synthesizes real speech using ElevenLabs TTS when configured.
+        Never disguises synthetic sine tones as spoken audio; when unavailable,
+        returns structured provider status and error details for client fallback.
         """
-        duration = min(max(len(text) * 0.05, 1.2), 6.0)
-        num_samples = int(sample_rate * duration)
-        raw_samples = bytearray()
+        if not force_native and elevenlabs_service.is_configured():
+            audio_bytes, mime, latency, status_code, err_detail = await elevenlabs_service.synthesize_speech_detailed(
+                text, voice_id=voice_id, model_id=model_id
+            )
+            if audio_bytes:
+                return audio_bytes, mime, "elevenlabs", latency, "ok", None
+            return None, "text/plain", "unconfigured", latency, status_code, err_detail
 
-        words = text.split()
-        num_words = max(len(words), 1)
-        word_duration = duration / num_words
-
-        base_freq = 190.0
-        for i in range(num_samples):
-            t = float(i) / sample_rate
-            inflection = 1.0 + 0.15 * math.sin(2 * math.pi * 3.5 * t) + 0.08 * math.cos(2 * math.pi * 1.8 * t)
-            freq = base_freq * inflection
-
-            formant1 = math.sin(2 * math.pi * freq * t)
-            formant2 = 0.5 * math.sin(2 * math.pi * freq * 2.0 * t)
-            formant3 = 0.25 * math.sin(2 * math.pi * freq * 3.0 * t)
-            sample_val = (formant1 + formant2 + formant3) / 1.75
-
-            syllable_env = 0.5 + 0.5 * math.sin(2 * math.pi * (num_words * 2.5) * t)
-            envelope = math.sin(math.pi * (i / num_samples)) * syllable_env
-            final_sample = int(sample_val * envelope * 16000)
-            final_sample = max(-32768, min(32767, final_sample))
-
-            raw_samples.extend(struct.pack("<h", final_sample))
-
-        wav_io = io.BytesIO()
-        with wave.open(wav_io, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)
-            wav_file.setframerate(sample_rate)
-            wav_file.writeframes(raw_samples)
-
-        return wav_io.getvalue()
+        return None, "text/plain", "unconfigured", 0.0, "unconfigured", "ELEVENLABS_API_KEY is not configured."
 
     async def synthesize_speech(
         self, text: str, voice_id: Optional[str] = None, force_native: bool = False
     ) -> Tuple[Optional[bytes], str, str, float]:
+<<<<<<< HEAD
         """
         Synthesizes real speech using ElevenLabs TTS when configured.
         Never disguises synthetic sine tones as spoken audio; when no TTS provider
@@ -198,8 +168,134 @@ class VoiceService:
             if audio_bytes:
                 return audio_bytes, mime, "elevenlabs", latency
             return None, "text/plain", "elevenlabs_error", latency
+=======
+        audio_bytes, mime, provider, latency, _, _ = await self.synthesize_speech_detailed(
+            text=text, voice_id=voice_id, force_native=force_native
+        )
+        return audio_bytes, mime, provider, latency
+>>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
 
-        return None, "text/plain", "unconfigured", 0.0
+    async def transcribe_audio(
+        self, audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"
+    ) -> Tuple[str, float]:
+        """
+        Transcribes recorded customer speech using Gemini multimodal audio understanding.
+        Returns (transcript, latency_ms). Raises RuntimeError if Gemini is unavailable.
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            raise RuntimeError("Gemini audio transcription unavailable (GEMINI_API_KEY not configured).")
+
+        start_time = time.time()
+        clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
+        if clean_mime not in {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/aac"}:
+            clean_mime = "audio/webm"
+
+        lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
+        prompt = (
+            f"Transcribe the spoken human speech verbatim in {lang_hint}. "
+            "Output ONLY the transcribed words with punctuation, no labels or commentary. "
+            "If the audio contains only silence, static, or background noise with no intelligible speech, output exactly: __EMPTY__"
+        )
+        response = await asyncio.wait_for(
+            self.gemini_client.aio.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=[
+                    genai_types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+                    prompt,
+                ],
+                config=genai_types.GenerateContentConfig(
+                    temperature=0.0,
+                    max_output_tokens=256,
+                ),
+            ),
+            timeout=15,
+        )
+        latency = round((time.time() - start_time) * 1000, 2)
+        raw = (response.text or "").strip() if response else ""
+        if not raw or "__EMPTY__" in raw or raw in {"00:00", "0:00", "[silence]", "(silence)"}:
+            return "", latency
+        logger.info("gemini.stt.success mime=%s bytes=%d chars=%d latency_ms=%.2f", clean_mime, len(audio_bytes), len(raw), latency)
+        return raw, latency
+
+    async def refine_orchestrated_reply_with_gemini(
+        self,
+        user_text: str,
+        language: str,
+        draft_response: str,
+        selected_vehicles: Optional[List[Dict[str, Any]]] = None,
+        intent: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> str:
+        """
+        Uses Gemini to produce natural spoken conversational text grounded strictly in
+        AWY Agent Orchestration results (preserving exact prices, specs, EMI figures,
+        safety escalations, and unsupported-vehicle refusals).
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            return draft_response
+
+        # Never rewrite strict safety escalations or missing-inventory refusals
+        low = draft_response.lower()
+        if any(tok in low for tok in ["immediately pull over", "emergency", "we do not currently have", "not in our verified inventory"]):
+            return draft_response
+
+        is_malayalam = language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in user_text)
+        session = self.get_session(session_id) if session_id else None
+
+        history_lines: List[str] = []
+        if session and session.conversation_history:
+            for turn in session.conversation_history[-4:]:
+                history_lines.append(f"{turn.get('role', 'user').capitalize()}: {turn.get('content', '')}")
+
+        grounding_vehicles = ""
+        if selected_vehicles:
+            grounding_vehicles = vehicle_knowledge.format_vehicle_context_for_llm(selected_vehicles[:4])
+
+        prompt_parts = []
+        if history_lines:
+            prompt_parts.append("RECENT HISTORY:\n" + "\n".join(history_lines))
+        prompt_parts.append(f"USER QUERY: {user_text}")
+        if intent:
+            prompt_parts.append(f"DETECTED INTENT: {intent}")
+        prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
+        if grounding_vehicles:
+            prompt_parts.append(f"VERIFIED VEHICLE RECORDS:\n{grounding_vehicles}")
+
+        system_instruction = (
+            "You are AWY (Agent With You), a friendly, knowledgeable male automotive companion for an Indian dealership. "
+            f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
+            "RULES:\n"
+            "1. Keep ALL exact numbers, prices in ₹/Lakh, EMI figures, NCAP ratings, model names, and tool facts identical to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
+            "2. Rewrite in 1 to 3 concise, natural spoken sentences optimized for text-to-speech playback (no markdown bullets, asterisks, or tables).\n"
+            "3. Never invent vehicles, prices, or policies not present in the authoritative output or verified vehicle records."
+        )
+
+        try:
+            response = await asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents="\n\n".join(prompt_parts),
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.2,
+                        max_output_tokens=360,
+                    ),
+                ),
+                timeout=10,
+            )
+            if response and response.text and response.text.strip():
+                spoken = response.text.strip()
+                if session:
+                    session.conversation_history.append({"role": "user", "content": user_text})
+                    session.conversation_history.append({"role": "assistant", "content": spoken})
+                    if len(session.conversation_history) > 12:
+                        session.conversation_history = session.conversation_history[-12:]
+                logger.info("gemini.orchestrated_reply.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
+                return spoken
+        except Exception as exc:
+            logger.warning("gemini.orchestrated_reply.fallback kind=%s", type(exc).__name__)
+
+        return draft_response
 
     async def synthesize_speech_chunks(
         self, text: str, voice_id: Optional[str] = None, max_chars: int = 320
@@ -278,25 +374,34 @@ class VoiceService:
             session_memory=memory
         )
 
-        # 2. Try Gemini API with strict vehicle grounding if available
-        if self.gemini_client:
+        # Keep unsupported-model refusals verbatim without rewriting
+        is_refusal = bool(v_resp and (
+            "we do not currently have" in v_resp.lower()
+            or "വെരിഫൈഡ്" in v_resp
+        ))
+        if is_refusal:
+            if session:
+                session.conversation_history.append({"role": "assistant", "content": v_resp})
+            return v_resp, v_vehicles, v_tool, memory
+
+        # 2. Route through Gemini with strict verified vehicle & domain grounding when available
+        if self.gemini_client and settings.GEMINI_API_KEY:
             try:
-                # Format retrieved vehicle records for grounding
                 grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
                 catalog_summary = vehicle_knowledge.get_available_catalog_summary()
 
                 system_prompt = (
-                    "You are AWY (Agent With You), a precision automotive AI assistant platform. "
-                    f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'English'}. "
+                    "You are AWY (Agent With You), a helpful male automotive companion for an Indian dealership. "
+                    f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'clear English'}. "
                     "CRITICAL ZERO-HALLUCINATION RULES:\n"
-                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
+                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the verified draft and vehicle records below.\n"
                     "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
                     "3. If the user asks about a vehicle or feature NOT in the verified inventory, explicitly state: 'We do not currently have [vehicle] in our verified inventory. Our verified catalog currently covers: " + catalog_summary + ".'\n"
-                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences). When comparing vehicles side by side, begin with 'Comparing <Vehicle A> and <Vehicle B>:'.\n\n"
+                    "4. Write 1 to 3 concise, natural spoken sentences suitable for ElevenLabs text-to-speech (no markdown tables or asterisks).\n\n"
+                    f"VERIFIED DRAFT FACTS:\n{v_resp or 'General consultation, dealership guidance, or maintenance inquiry.'}\n\n"
                     f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
                 )
 
-                # Build multi-turn context
                 conversation_context = ""
                 if session and len(session.conversation_history) > 1:
                     history_lines = []
@@ -308,30 +413,31 @@ class VoiceService:
 
                 combined_content = f"{conversation_context}User Query: {text}"
 
-                response = self.gemini_client.models.generate_content(
+                response = await asyncio.wait_for(self.gemini_client.aio.models.generate_content(
                     model=settings.GEMINI_MODEL,
                     contents=combined_content,
                     config=genai_types.GenerateContentConfig(
                         system_instruction=system_prompt,
                         temperature=0.2,
-                        max_output_tokens=800,
+                        max_output_tokens=500,
                     )
-                )
+                ), timeout=12)
                 if response and response.text:
                     resp_text = response.text.strip()
                     tool_trace = v_tool or {
                         "tool_name": "gemini_grounded_reasoning",
                         "status": "success",
                         "input_parameters": {"query": text, "language": "ml" if is_malayalam else "en"},
-                        "output_summary": f"Grounded reasoning executed with verified inventory schema",
+                        "output_summary": "Grounded Gemini text response generated",
                         "latency_ms": round((time.time() - start_time) * 1000, 2)
                     }
 
                     if session:
                         session.conversation_history.append({"role": "assistant", "content": resp_text})
+                    logger.info("gemini.process_intent.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
                     return resp_text, v_vehicles, tool_trace, memory
             except Exception as e:
-                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {e}")
+                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {type(e).__name__}")
 
         # 3. If vehicle query was matched deterministically, return it
         if v_resp is not None:
@@ -365,7 +471,7 @@ class VoiceService:
                 include_schedule=False,
             )
             emi_val = f"₹{calc['monthly_emi']:,.0f}"
-            interest_val = f"₹{calc['total_interest']:,.0f}"
+            interest_val = f"₹{calc['total_interest_payable']:,.0f}"
             if is_malayalam:
                 resp = f"ഇൻഡിക്കേറ്റീവ് കണക്കുകൂട്ടൽ പ്രകാരം ₹10,00,000 ലോണിന് 9.5% വാർഷിക പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം {emi_val} EMI വരും (ആകെ പലിശ {interest_val})."
             else:

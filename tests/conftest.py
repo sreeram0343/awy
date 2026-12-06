@@ -1,3 +1,14 @@
+import os
+
+# No live provider calls or charges when running the offline suite.
+os.environ.update(
+    GEMINI_API_KEY="",
+    ELEVENLABS_API_KEY="",
+    ELEVENLABS_AGENT_ID="",
+    QDRANT_URL="",
+    QDRANT_API_KEY="",
+)
+
 import asyncio
 import pytest
 import pytest_asyncio

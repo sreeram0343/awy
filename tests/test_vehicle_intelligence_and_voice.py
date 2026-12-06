@@ -7,6 +7,10 @@ from app.main import app
 from app.services.vehicle_knowledge import vehicle_knowledge
 
 
+# Seed an isolated showroom catalog independently of the local pilot import.
+pytestmark = pytest.mark.usefixtures("client")
+
+
 @pytest.mark.asyncio
 async def test_xuv700_grounded_specs():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

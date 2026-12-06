@@ -254,6 +254,7 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
     # 8. Customer lifecycle evaluation suite check (6/6)
     ev = await client.post(
         "/api/v1/operations/evaluate",
+        headers=headers,
         json={"prompt_version": "v2.0", "config_version": "v2.0"},
     )
     assert ev.status_code == 200

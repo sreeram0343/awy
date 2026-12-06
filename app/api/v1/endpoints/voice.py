@@ -1,4 +1,9 @@
 import json
+from uuid import UUID
+from pydantic import ValidationError
+from app.core.config import settings
+from app.core.staff import require_manager
+from app.models.staff import StaffCredential
 import base64
 import asyncio
 from typing import Optional, Dict, Any
@@ -14,6 +19,7 @@ from app.schemas.voice import (
     VoiceSessionResponse,
     VoiceTextRequest,
     VoiceTextResponse,
+    VoiceTranscribeRequest,
     FeedbackCreate,
     ToolExecutionTrace,
     ElevenLabsTTSRequest,
@@ -42,10 +48,17 @@ async def _run_automotive_turn(
     ownership support, complaints, and human handoff, while delegating fine-grained
     spec attribute / pronoun Q&A and unsupported model refusal to grounded VehicleKnowledge.
     """
+    if customer_id:
+        try:
+            UUID(customer_id)
+        except ValueError:
+            raise HTTPException(422, "Invalid customer identifier") from None
     t_low = text.lower()
     is_orchestrated = any(
         k in t_low
         for k in [
+            "compare those", "compare these", "compare them", "compare the first",
+            "താരതമ്യം", "family car", "recommend a", "find the right", "commuting",
             "under", "below", "budget", "automatic", "emi", "loan", "down payment",
             "test drive", "service appointment", "book service", "schedule service",
             "appointment", "human", "advisor", "staff", "manager",
@@ -82,18 +95,29 @@ async def _run_automotive_turn(
                     if first_tool
                     else None
                 )
+                selected = lg_res.get("selected_vehicles") or []
+                spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
+                    user_text=text,
+                    language=language,
+                    draft_response=lg_res["response_text"],
+                    selected_vehicles=selected,
+                    intent=lg_res.get("intent"),
+                    session_id=session_id,
+                )
                 return (
-                    lg_res["response_text"],
-                    lg_res.get("selected_vehicles") or [],
+                    spoken_text,
+                    selected,
                     tool_trace,
                     {
                         "active_agent": lg_res["active_agent"],
                         "user_intent": lg_res["intent"],
                         "execution_status": lg_res["status"],
+                        "llm_provider": settings.LLM_PROVIDER if voice_service.gemini_client else "deterministic",
                     },
                 )
         except Exception as exc:
-            logger.warning("Database-backed orchestration unavailable, using grounded fallback: %s", type(exc).__name__)
+            logger.warning("voice.orchestration.failed kind=%s", type(exc).__name__)
+            raise HTTPException(503, "Vehicle data unavailable. Please retry.") from None
 
     return await voice_service.process_user_intent(
         text=text,
@@ -121,6 +145,43 @@ async def create_voice_session(payload: VoiceSessionCreate):
     return APIEnvelope[VoiceSessionResponse](data=resp)
 
 
+@router.post("/transcribe", response_model=APIEnvelope[Dict[str, Any]])
+async def transcribe_voice_audio(payload: VoiceTranscribeRequest):
+    """
+    High-fidelity speech-to-text endpoint for single-stream browser MediaRecorder audio.
+    Respects user-selected microphone quality at native sample rates without dual-capture clashes.
+    """
+    try:
+        audio_bytes = base64.b64decode(payload.audio_base64, validate=True)
+    except Exception:
+        raise HTTPException(422, "Invalid base64 audio payload.") from None
+
+    if len(audio_bytes) < 256:
+        return APIEnvelope[Dict[str, Any]](data={"transcript": "", "language": payload.language, "latency_ms": 0.0, "provider": "gemini"})
+    if len(audio_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(413, "Audio recording exceeds 5 MB limit.")
+
+    try:
+        transcript, latency = await voice_service.transcribe_audio(
+            audio_bytes=audio_bytes,
+            mime_type=payload.mime_type,
+            language=payload.language,
+        )
+        return APIEnvelope[Dict[str, Any]](
+            data={
+                "transcript": transcript,
+                "language": payload.language,
+                "latency_ms": latency,
+                "provider": settings.LLM_PROVIDER,
+            }
+        )
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from None
+    except Exception as exc:
+        logger.warning("voice.transcribe.failed kind=%s", type(exc).__name__)
+        raise HTTPException(502, "Speech transcription failed. Please retry or use text input.") from None
+
+
 @router.post("/text", response_model=APIEnvelope[VoiceTextResponse])
 async def text_query_fallback(
     payload: VoiceTextRequest,
@@ -139,8 +200,10 @@ async def text_query_fallback(
         consent_given=payload.consent_given,
     )
 
-    # Synthesize speech audio via configured TTS provider (or None when unconfigured)
-    audio_bytes, mime, provider, _ = await voice_service.synthesize_speech(response_text)
+    # Synthesize speech audio via configured TTS provider (or return honest provider status when unavailable)
+    audio_bytes, mime, provider, provider_status, err_detail = None, "audio/mpeg", "muted", "muted", None
+    if payload.synthesize_audio:
+        audio_bytes, mime, provider, _, provider_status, err_detail = await voice_service.synthesize_speech_detailed(response_text)
     audio_b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else None
 
     tool_exec_obj = None
@@ -154,6 +217,9 @@ async def text_query_fallback(
         audio_base64=audio_b64,
         audio_mime_type=mime if audio_bytes else None,
         audio_provider=provider,
+        audio_content_type=mime,
+        provider_status=provider_status,
+        error_detail=err_detail,
         language=payload.language,
         recommended_vehicles=recommended_vehicles,
         state="idle",
@@ -175,29 +241,52 @@ async def get_elevenlabs_config():
         voice_id=status_info["voice_id"],
         agent_id=status_info["agent_id"],
         model_id=status_info["model_id"],
+        provider_status=status_info["provider_status"],
         signed_url=None,
-        message="ElevenLabs ready" if status_info["has_api_key"] else "API key not configured; using native voice engine"
+        message=(
+            f"ElevenLabs custom voice ({status_info['voice_id']}) configured with model {status_info['model_id']}."
+            if status_info["configured"]
+            else "ELEVENLABS_API_KEY or ELEVENLABS_VOICE_ID not configured; text responses active without fallback voice."
+        ),
     )
     return APIEnvelope[ElevenLabsSessionResponse](data=resp)
+
+
+@router.get("/elevenlabs/verify", response_model=APIEnvelope[Dict[str, Any]])
+async def verify_elevenlabs_provider():
+    """
+    Performs live non-secret verification of ElevenLabs voice, model, credits, and agent permissions.
+    """
+    diag = await elevenlabs_service.verify_provider_capabilities()
+    return APIEnvelope[Dict[str, Any]](data=diag)
 
 
 @router.post("/elevenlabs/session", response_model=APIEnvelope[ElevenLabsSessionResponse])
 async def create_elevenlabs_session(agent_id: Optional[str] = None):
     """
-    Brokers an ephemeral signed URL for the ElevenLabs Conversational AI Agent
-    so frontend clients can establish secure WebRTC/WebSocket streams without client key exposure.
+    Brokers an ephemeral signed URL (WebSocket) and conversation token (WebRTC)
+    for the ElevenLabs Conversational AI Agent without exposing API keys.
     """
     status_info = elevenlabs_service.get_status()
-    signed_url, err = await elevenlabs_service.get_signed_conversation_url(agent_id=agent_id)
+    if agent_id and agent_id != status_info["agent_id"]:
+        raise HTTPException(403, "Agent not authorized")
+    signed_url, err_ws = await elevenlabs_service.get_signed_conversation_url(agent_id=agent_id)
+    conv_token, err_rtc = await elevenlabs_service.get_conversation_token(agent_id=agent_id)
+
+    err_msg = err_ws or err_rtc
+    connected = bool(signed_url or conv_token)
+    provider_status = "ok" if connected else ("unconfigured" if not status_info["has_api_key"] else (err_msg.split(":")[0] if err_msg and ":" in err_msg else "agent_unavailable"))
 
     resp = ElevenLabsSessionResponse(
-        status="connected" if signed_url else ("unconfigured" if not status_info["has_api_key"] else "agent_unavailable"),
+        status="connected" if connected else ("unconfigured" if not status_info["has_api_key"] else "agent_unavailable"),
         has_api_key=status_info["has_api_key"],
         voice_id=status_info["voice_id"],
         agent_id=agent_id or status_info["agent_id"],
         model_id=status_info["model_id"],
         signed_url=signed_url,
-        message=err or "Signed conversation session URL created successfully"
+        conversation_token=conv_token,
+        provider_status=provider_status,
+        message=None if connected else (err_msg or "Unable to create ElevenLabs agent session."),
     )
     return APIEnvelope[ElevenLabsSessionResponse](data=resp)
 
@@ -205,11 +294,12 @@ async def create_elevenlabs_session(agent_id: Optional[str] = None):
 @router.post("/elevenlabs/tts", response_model=APIEnvelope[ElevenLabsTTSResponse])
 async def synthesize_elevenlabs_tts(payload: ElevenLabsTTSRequest):
     """
-    ElevenLabs Text-to-Speech synthesis endpoint. Returns null audio when provider is unconfigured.
+    ElevenLabs Text-to-Speech synthesis endpoint. Returns null audio plus structured status when unavailable.
     """
-    audio_bytes, mime, provider, latency = await voice_service.synthesize_speech(
+    audio_bytes, mime, provider, latency, provider_status, err_detail = await voice_service.synthesize_speech_detailed(
         text=payload.text,
-        voice_id=payload.voice_id
+        voice_id=payload.voice_id,
+        model_id=payload.model_id,
     )
     audio_b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else None
 
@@ -217,10 +307,39 @@ async def synthesize_elevenlabs_tts(payload: ElevenLabsTTSRequest):
         audio_base64=audio_b64,
         content_type=mime,
         provider=provider,
+        provider_status=provider_status,
         latency_ms=latency,
-        message=None if audio_b64 else "ElevenLabs TTS not configured; use client speech synthesis or text output."
+        message=None if audio_b64 else f"ElevenLabs TTS unavailable ({provider_status}); no fallback voice substituted.",
+        error_detail=err_detail,
     )
     return APIEnvelope[ElevenLabsTTSResponse](data=res)
+
+
+@router.post("/agent-tool", response_model=APIEnvelope[Dict[str, Any]])
+async def run_voice_agent_tool(
+    payload: VoiceTextRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Bridge endpoint enabling @elevenlabs/client clientTools to invoke AWY's
+    SQL-backed LangGraph customer advocacy, inventory, EMI, ownership, and complaint logic.
+    """
+    response_text, vehicles, tool_trace, memory = await _run_automotive_turn(
+        text=payload.text,
+        language=payload.language,
+        session_id=payload.session_id,
+        db=db,
+        customer_id=payload.customer_id,
+        consent_given=payload.consent_given,
+    )
+    return APIEnvelope[Dict[str, Any]](
+        data={
+            "response_text": response_text,
+            "recommended_vehicles": vehicles,
+            "tool_executed": tool_trace,
+            "session_memory": memory,
+        }
+    )
 
 
 @router.post("/feedback", response_model=APIEnvelope[dict])
@@ -229,7 +348,7 @@ async def record_feedback(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    Records customer evaluation feedback in the database (with safe fallback if DB is offline).
+    Records customer evaluation feedback in the database.
     """
     try:
         fb = CustomerFeedback(
@@ -252,8 +371,8 @@ async def record_feedback(
         }
         return APIEnvelope[dict](data=saved_record)
     except Exception:
-        saved_record = voice_service.add_feedback(payload.model_dump())
-        return APIEnvelope[dict](data=saved_record)
+        await db.rollback()
+        raise HTTPException(503, "Feedback could not be saved") from None
 
 
 @router.get("/evaluation", response_model=APIEnvelope[dict])
@@ -262,36 +381,32 @@ async def get_agent_evaluation(db: AsyncSession = Depends(get_db)):
     Returns real measured evaluation metrics from persisted feedback and agent runs.
     """
     try:
-        from app.api.v1.endpoints.operations import get_real_evaluation_metrics
-        env = await get_real_evaluation_metrics(dealership_id="apex-kerala-01", db=db)
-        data = env.data
-        total_fb = data.get("feedback_count", 0)
-        csat_pct = data.get("csat_percent")
-        return APIEnvelope[dict](
-            data={
-                "system_status": "operational",
-                "measured": total_fb > 0 or (data.get("total_agent_runs", 0) > 0),
-                "total_evaluations": total_fb,
-                "total_agent_runs": data.get("total_agent_runs", 0),
-                "average_latency_ms": data.get("average_latency_ms"),
-                "tool_success_rate_percent": data.get("tool_success_rate_percent"),
-                "csat_score": round((csat_pct / 100.0) * 5.0, 2) if csat_pct is not None else None,
-                "latest_benchmark": data.get("latest_benchmark"),
-                "recent_feedback": data.get("recent_feedback", []),
-            }
-        )
+        # The public compatibility endpoint returns only aggregate counts.
+        from sqlalchemy import func, select
+        from app.models.agent_ops import AgentRun
+        dealer = "apex-kerala-01"
+        total_fb = await db.scalar(select(func.count(CustomerFeedback.id)).where(CustomerFeedback.dealership_id == dealer))
+        positive = await db.scalar(select(func.count(CustomerFeedback.id)).where(
+            CustomerFeedback.dealership_id == dealer, CustomerFeedback.rating == "positive"
+        ))
+        runs = await db.scalar(select(func.count(AgentRun.id)).where(AgentRun.dealership_id == dealer))
+        return APIEnvelope[dict](data={
+            "measured": bool(total_fb or runs),
+            "total_evaluations": total_fb,
+            "total_agent_runs": runs,
+            "csat_score": round(positive * 5 / total_fb, 2) if total_fb else None,
+        })
     except Exception:
-        metrics = voice_service.get_evaluation_metrics()
-        return APIEnvelope[dict](data=metrics)
+        raise HTTPException(503, "Metrics unavailable") from None
 
 
 @router.post("/evaluate-benchmark", response_model=APIEnvelope[dict])
-async def run_benchmark_evaluation(db: AsyncSession = Depends(get_db)):
+async def run_benchmark_evaluation(staff: StaffCredential = Depends(require_manager), db: AsyncSession = Depends(get_db)):
     """
     Executes the real LangGraph evaluation suite against persisted catalog data.
     """
     from app.api.v1.endpoints.operations import EvaluationRunRequest, run_real_agent_evaluation
-    return await run_real_agent_evaluation(EvaluationRunRequest(), db=db)
+    return await run_real_agent_evaluation(EvaluationRunRequest(), staff=staff, db=db)
 
 
 async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: str) -> None:
@@ -369,6 +484,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 
 
 @router.websocket("/stream/{session_id}")
+<<<<<<< HEAD
 async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     """
     Bidirectional streaming WebSocket for real-time audio input, speech output, and state synchronization.
@@ -394,25 +510,78 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
         max_payload_bytes = 262144
         max_messages = 500
         msg_count = 0
+=======
+async def voice_stream(websocket: WebSocket, session_id: str):
+    origin = websocket.headers.get("origin")
+    if origin and origin not in settings.cors_origins_list:
+        await websocket.close(code=1008)
+        return
+    try:
+        UUID(session_id)
+    except ValueError:
+        await websocket.close(code=1008)
+        return
+
+    session = voice_service.get_or_create_session(session_id)
+    if session.websocket:
+        await websocket.close(code=1008)
+        return
+
+    session.websocket = websocket
+    turn = None
+
+    async def state(value):
+        session.state = value
+        await websocket.send_json({"type": "state_change", "state": value, "session_id": session_id})
+
+    async def cancel_turn():
+        if turn is not None:
+            turn.cancel()
+            await asyncio.gather(turn, return_exceptions=True)
+
+    async def respond(req: VoiceTextRequest):
+        try:
+            await state("processing")
+            async with AsyncSessionLocal() as db:
+                reply, vehicles, tool, memory = await _run_automotive_turn(
+                    req.text, req.language, session_id, db, req.customer_id, req.consent_given
+                )
+            if tool:
+                await websocket.send_json({"type": "tool_executed", "tool": tool})
+            await websocket.send_json({"type": "memory_updated", "memory": memory})
+            await websocket.send_json({"type": "vehicle_cards", "vehicles": vehicles})
+            await websocket.send_json({"type": "agent_transcript", "text": reply})
+            audio, mime, provider, code, err_detail = None, "audio/mpeg", "muted", "muted", None
+            if req.synthesize_audio:
+                audio, mime, provider, _, code, err_detail = await voice_service.synthesize_speech_detailed(reply)
+            await websocket.send_json({
+                "type": "audio_chunk" if audio else "audio_unavailable",
+                "data": base64.b64encode(audio).decode("ascii") if audio else None,
+                "provider": provider,
+                "provider_status": code,
+                "error_detail": err_detail,
+                "mime_type": mime,
+            })
+            # Transport ready. Only the browser knows when playback actually ends.
+            await state("listening")
+        except Exception as exc:
+            logger.warning("voice.turn.failed kind=%s", type(exc).__name__)
+            await websocket.send_json({"type": "error", "code": "turn_failed", "message": "Please retry or use text."})
+
+    try:
+        await websocket.accept()
+        await state("listening")
+>>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
         while True:
-            raw_msg = await websocket.receive_text()
-            msg_count += 1
-            if len(raw_msg.encode("utf-8")) > max_payload_bytes:
-                await websocket.send_json({
-                    "type": "error",
-                    "code": "payload_too_large",
-                    "message": "WebSocket payload exceeds 256 KB limit.",
-                })
-                continue
-            if msg_count > max_messages:
-                await websocket.send_json({
-                    "type": "error",
-                    "code": "session_limit_reached",
-                    "message": "Session message limit reached.",
-                })
-                await websocket.close(code=1008)
+            frame = await asyncio.wait_for(websocket.receive(), timeout=1800)
+            if frame["type"] == "websocket.disconnect":
+                break
+            raw = frame.get("text") or ""
+            if len(raw) > 16384:
+                await websocket.close(code=1009)
                 break
             try:
+<<<<<<< HEAD
                 data = json.loads(raw_msg)
             except Exception:
                 continue
@@ -474,11 +643,52 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                 await websocket.send_json({"type": "state_change", "state": "ended"})
                 break
 
+=======
+                data = json.loads(raw)
+                if not isinstance(data, dict):
+                    raise ValueError
+                kind = data.get("type")
+                if kind in ("stop", "interrupt"):
+                    await cancel_turn()
+                    if kind == "stop":
+                        await state("ended")
+                        voice_service.close_session(session_id)
+                        break
+                    await state("interrupted")
+                    await state("listening")
+                    continue
+                if kind not in ("text_input", "audio_chunk"):
+                    raise ValueError
+                if kind == "audio_chunk" and data.get("is_final") is not True:
+                    continue
+                text = data.get("text" if kind == "text_input" else "transcript")
+                if not isinstance(text, str) or not text.strip():
+                    await websocket.send_json({"type": "error", "code": "transcript_required"})
+                    continue
+                lang = data.get("language", session.language)
+                req = VoiceTextRequest(
+                    session_id=session_id, text=text, language={"en-IN": "en", "ml-IN": "ml"}.get(lang, lang),
+                    customer_id=data.get("customer_id"), consent_given=data.get("consent_given", False),
+                    synthesize_audio=data.get("synthesize_audio", True),
+                )
+            except (ValueError, TypeError, ValidationError, RecursionError):
+                await websocket.send_json({"type": "error", "code": "invalid_input"})
+                continue
+            if turn and not turn.done():
+                await websocket.send_json({"type": "error", "code": "busy"})
+                continue
+            turn = asyncio.create_task(respond(req))
+>>>>>>> 80306066c20c0b2388586fda5305dea35c89143c
     except WebSocketDisconnect:
-        logger.info(f"WebSocket client disconnected from session {session_id}")
-    except Exception as e:
-        logger.error(f"WebSocket error in session {session_id}: {e}")
+        pass
+    except TimeoutError:
+        await websocket.close(code=1001)
     finally:
+<<<<<<< HEAD
         if active_turn_task and not active_turn_task.done():
             active_turn_task.cancel()
         voice_service.close_session(session_id)
+=======
+        await cancel_turn()
+        session.websocket = None
+>>>>>>> 80306066c20c0b2388586fda5305dea35c89143c

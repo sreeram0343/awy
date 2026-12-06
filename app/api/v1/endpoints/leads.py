@@ -1,3 +1,5 @@
+from datetime import date
+from uuid import UUID
 from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -23,7 +25,9 @@ class AppointmentCreate(BaseModel):
     preferred_date: str
     preferred_time_slot: str
     notes: Optional[str] = None
-    consent_given: bool = True
+    consent_given: bool = Field(False, strict=True)
+    lead_contact: bool = Field(False, strict=True)
+    variant_id: Optional[UUID] = None
 
 
 class AppointmentStatusUpdate(BaseModel):
@@ -51,7 +55,7 @@ async def staff_access(staff: StaffCredential = Depends(require_staff)):
 @router.post("/dispatch", response_model=APIEnvelope[LeadResponse])
 async def dispatch_lead(
     req: LeadCreate,
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key", min_length=1, max_length=100),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -142,7 +146,7 @@ async def check_appointment_availability(
 @router.post("/appointments/request", response_model=APIEnvelope[Dict[str, Any]])
 async def request_appointment_customer(
     apt: AppointmentCreate,
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key", min_length=1, max_length=100),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -153,6 +157,14 @@ async def request_appointment_customer(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Test drive request requires explicit customer consent.",
         )
+    try:
+        requested = date.fromisoformat(apt.preferred_date)
+    except ValueError:
+        raise HTTPException(422, "Invalid appointment date") from None
+    if requested < date.today() or requested.isoformat() != apt.preferred_date:
+        raise HTTPException(422, "Choose today or a future date")
+    if apt.lead_contact and not apt.variant_id:
+        raise HTTPException(422, "Please choose a catalog variant")
     created = await crm_service.create_appointment(
         db=db,
         dealership_id=apt.dealership_id,
@@ -164,7 +176,9 @@ async def request_appointment_customer(
         preferred_date=apt.preferred_date,
         preferred_time_slot=apt.preferred_time_slot,
         notes=apt.notes,
-        actor_id=apt.customer_phone,
+        actor_id="web-customer",
+        variant_id=apt.variant_id,
+        lead_contact=apt.lead_contact,
         actor_type="customer",
         idempotency_key=x_idempotency_key,
     )
@@ -175,7 +189,7 @@ async def request_appointment_customer(
 async def create_appointment(
     apt: AppointmentCreate,
     staff: StaffCredential = Depends(require_manager),
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key", min_length=1, max_length=100),
     db: AsyncSession = Depends(get_db),
 ):
     """

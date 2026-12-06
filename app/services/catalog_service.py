@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import uuid
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -129,15 +130,15 @@ class CatalogService:
             "seating_capacity": spec.seating_capacity if spec else None,
             "engine_capacity_cc": float(variant.engine_capacity_cc) if variant.engine_capacity_cc is not None else None,
             "battery_capacity_kwh": float(variant.battery_capacity_kwh) if variant.battery_capacity_kwh is not None else None,
-            "airbags_count": spec.airbags_count if spec else 2,
+            "airbags_count": spec.airbags_count if spec else None,
             "abs_type": spec.abs_type if spec else None,
             "ground_clearance_mm": float(spec.ground_clearance_mm) if spec and spec.ground_clearance_mm is not None else None,
             "boot_space_litres": float(spec.boot_space_litres) if spec and spec.boot_space_litres is not None else None,
-            "warranty_years": extra.get("warranty_years", 3) if isinstance(extra, dict) else 3,
+            "warranty_years": extra.get("warranty_years") if isinstance(extra, dict) else None,
             "key_features": features,
-            "stock_count": inventory.stock_count if inventory else 5,
-            "availability_status": inventory.availability_status if inventory else "in_stock",
-            "verified_source": inventory.verified_source if inventory else "Apex Motors Verified Catalog 2026",
+            "stock_count": inventory.stock_count if inventory else None,
+            "availability_status": inventory.availability_status if inventory else "unknown",
+            "verified_source": inventory.verified_source if inventory else "Pilot catalog",
             "image_url": image_url,
             "is_active": variant.is_active,
         }
@@ -464,6 +465,8 @@ class CatalogService:
         state_code: str = "KL",
         limit: int = 100,
         offset: int = 0,
+        body_type: Optional[str] = None,
+        min_seating: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         await self.ensure_catalog_seeded(db, dealership_id)
 
@@ -507,7 +510,19 @@ class CatalogService:
                             continue
                     elif item_ft != ft_low:
                         continue
-                if transmission and transmission.lower() not in item["transmission"].lower():
+                if body_type and body_type.casefold() not in item["body_type"].casefold():
+                    continue
+                if min_seating and (item["seating_capacity"] or 0) < min_seating:
+                    continue
+                if transmission:
+                    tx = item["transmission"].lower()
+                    aliases = {
+                        "automatic": r"\b(?:auto(?:matic)?|amt|cvt|dct|dca|at|single[- ]speed)\b",
+                        "manual": r"\b(?:manual|mt)\b",
+                    }
+                    if not re.search(aliases.get(transmission.lower(), re.escape(transmission.lower())), tx):
+                        continue
+                if max_price is not None and not item["ex_showroom_price"]:
                     continue
                 if min_price is not None and item["ex_showroom_price"] < min_price:
                     continue

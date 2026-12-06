@@ -279,7 +279,9 @@ async def _h_search_vehicles(db: AsyncSession, args: SearchVehiclesInput, _ctx: 
         db=db,
         query=args.query,
         make=args.make,
-        category=args.category or args.body_type,
+        category=args.category,
+        body_type=args.body_type,
+        min_seating=args.min_seating,
         fuel_type=args.fuel_type,
         transmission=args.transmission,
         min_price=args.min_price,
@@ -288,8 +290,6 @@ async def _h_search_vehicles(db: AsyncSession, args: SearchVehiclesInput, _ctx: 
         dealership_id=args.dealership_id,
         limit=args.limit,
     )
-    if args.min_seating is not None:
-        rows = [r for r in rows if (r.get("seating_capacity") or 0) >= args.min_seating]
     return {"count": len(rows), "vehicles": rows}
 
 

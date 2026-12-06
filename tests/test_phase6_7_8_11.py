@@ -61,7 +61,7 @@ async def test_consent_aware_customer_memory_and_withdrawal(client):
 
 
 @pytest.mark.asyncio
-async def test_evaluation_runner_feedback_and_observability(client):
+async def test_evaluation_runner_feedback_and_observability(client, test_db):
     # 1. Liveness, readiness, and correlation header
     live = await client.get("/api/v1/health/live")
     assert live.status_code == 200
@@ -85,6 +85,18 @@ async def test_evaluation_runner_feedback_and_observability(client):
     )
     assert fb.status_code == 200
 
+    from app.core.staff import issue_credential
+    assert (await client.get("/api/v1/operations/evaluation")).status_code == 401
+    assert (await client.post("/api/v1/voice/evaluate-benchmark")).status_code == 401
+    public = (await client.get("/api/v1/voice/evaluation")).json()["data"]
+    assert "recent_feedback" not in public
+    viewer = await issue_credential(test_db, "viewer", "other", "viewer")
+    client.headers["Authorization"] = f"Bearer {viewer}"
+    assert (await client.post("/api/v1/operations/evaluate", json={})).status_code == 403
+    assert (await client.get("/api/v1/operations/evaluation")).json()["data"]["recent_feedback"] == []
+    manager = await issue_credential(test_db, "manager", "apex-kerala-01", "manager")
+    client.headers["Authorization"] = f"Bearer {manager}"
+    assert (await client.post("/api/v1/operations/evaluate", json={"dealership_id": "other"})).status_code == 403
     ev = await client.post(
         "/api/v1/operations/evaluate",
         json={"prompt_version": "v1.1", "config_version": "v1.1"},
