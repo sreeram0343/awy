@@ -39,6 +39,7 @@ class VoiceTextResponse(BaseModel):
     user_text: str
     response_text: str
     audio_base64: Optional[str] = None
+    audio_mime_type: Optional[str] = None
     audio_provider: str = "unconfigured"
     language: str
     recommended_vehicles: Optional[List[Dict[str, Any]]] = None

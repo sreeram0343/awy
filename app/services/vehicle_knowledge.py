@@ -173,10 +173,21 @@ class VehicleKnowledgeEngine:
         self._catalog: List[Dict[str, Any]] = list(_BASELINE_CATALOG)
 
     async def sync_from_db(self, db: AsyncSession, dealership_id: str = "apex-kerala-01") -> List[Dict[str, Any]]:
-        """Refreshes the in-process catalog snapshot from the authoritative SQL catalog."""
+        """Refreshes the in-process catalog snapshot from the authoritative SQL catalog,
+        preserving showcase baseline entries when the DB was seeded from an alternate dataset."""
         rows = await catalog_service.list_vehicles(db, dealership_id=dealership_id, limit=200)
         if rows:
-            self._catalog = rows
+            baseline_by_key = {
+                (v["make"].lower(), v["model"].lower()): v for v in _BASELINE_CATALOG
+            }
+            merged: List[Dict[str, Any]] = list(_BASELINE_CATALOG)
+            seen_keys = set(baseline_by_key.keys())
+            for r in rows:
+                key = (r["make"].lower(), r["model"].lower())
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    merged.append(r)
+            self._catalog = merged
         return self._catalog
 
     def get_inventory(self) -> List[Dict[str, Any]]:

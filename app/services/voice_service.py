@@ -13,7 +13,7 @@ from fastapi import WebSocket
 from app.core.config import settings
 from app.core.logging import logger
 from app.services.vehicle_knowledge import vehicle_knowledge
-from app.services.elevenlabs_service import elevenlabs_service
+from app.services.elevenlabs_service import elevenlabs_service, split_text_for_tts
 
 try:
     from google import genai
@@ -197,8 +197,29 @@ class VoiceService:
             audio_bytes, mime, latency = await elevenlabs_service.synthesize_speech(text, voice_id=voice_id)
             if audio_bytes:
                 return audio_bytes, mime, "elevenlabs", latency
+            return None, "text/plain", "elevenlabs_error", latency
 
         return None, "text/plain", "unconfigured", 0.0
+
+    async def synthesize_speech_chunks(
+        self, text: str, voice_id: Optional[str] = None, max_chars: int = 320
+    ):
+        """
+        Yields (chunk_index, total_chunks, audio_bytes, mime, provider, latency_ms)
+        for sentence-aligned chunks so long responses stream smoothly without cutting off.
+        """
+        chunks = split_text_for_tts(text, max_chars=max_chars)
+        if not chunks:
+            return
+        total = len(chunks)
+        for idx, chunk_text in enumerate(chunks):
+            audio_bytes, mime, provider, latency = await self.synthesize_speech(
+                chunk_text, voice_id=voice_id
+            )
+            yield idx, total, audio_bytes, mime, provider, latency
+            if not audio_bytes:
+                # Stop synthesizing remaining chunks if provider is unconfigured or errored
+                break
 
     async def process_user_intent(
         self, text: str, language: str = "en", session_id: Optional[str] = None
@@ -212,6 +233,9 @@ class VoiceService:
         is_malayalam = language == "ml" or any('\u0d00' <= char <= '\u0d7f' for char in text)
 
         session = self.get_session(session_id) if session_id else None
+        if session is None and session_id:
+            session = VoiceSession(session_id=session_id, language=language)
+            self.sessions[session_id] = session
         memory = session.memory if session else {
             "customer_name": None,
             "user_intent": "General AI Consultation",

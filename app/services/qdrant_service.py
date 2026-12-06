@@ -20,6 +20,14 @@ class QdrantService:
     def get_sync_client(self) -> QdrantClient:
         if self._sync_client is None:
             if self._mode == "embedded":
+                if self._async_client is not None:
+                    try:
+                        inner = getattr(self._async_client, "_client", None)
+                        if inner is not None and hasattr(inner, "close"):
+                            inner.close()
+                    except Exception:
+                        pass
+                    self._async_client = None
                 os.makedirs(self.local_path, exist_ok=True)
                 self._sync_client = QdrantClient(path=self.local_path)
             else:
@@ -50,6 +58,12 @@ class QdrantService:
     async def get_async_client(self) -> AsyncQdrantClient:
         if self._async_client is None:
             if self._mode == "embedded":
+                if self._sync_client is not None:
+                    try:
+                        self._sync_client.close()
+                    except Exception:
+                        pass
+                    self._sync_client = None
                 os.makedirs(self.local_path, exist_ok=True)
                 self._async_client = AsyncQdrantClient(path=self.local_path)
             else:

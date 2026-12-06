@@ -83,6 +83,21 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
           setTestStatus("Playback error");
         };
         await audio.play();
+      } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(sampleText);
+        utt.lang = language === "ml" ? "ml-IN" : "en-IN";
+        utt.rate = speechRate;
+        utt.pitch = speechPitch;
+        utt.onend = () => {
+          setIsTestingVoice(false);
+          setTestStatus("Played via browser speech synthesis fallback");
+        };
+        utt.onerror = () => {
+          setIsTestingVoice(false);
+          setTestStatus("Browser speech playback error");
+        };
+        window.speechSynthesis.speak(utt);
       } else {
         setIsTestingVoice(false);
         setTestStatus("No audio returned");
@@ -124,13 +139,13 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
               <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                 elevenLabsConfig?.has_api_key ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"
               }`}>
-                {elevenLabsConfig?.has_api_key ? "API Active" : "Native 16kHz Ready"}
+                {elevenLabsConfig?.has_api_key ? "API Active" : "Browser Speech Fallback"}
               </span>
             </div>
             <p className="text-[11px] text-slate-600 mb-3">
               {elevenLabsConfig?.has_api_key
                 ? "Connected to ElevenLabs Multilingual Neural TTS with low-latency streaming."
-                : "ElevenLabs API key can be set in backend .env (ELEVENLABS_API_KEY). Native 16kHz cadence engine is actively handling voice."}
+                : "ElevenLabs API key not configured in backend .env (ELEVENLABS_API_KEY). Using browser speech synthesis fallback."}
             </p>
 
             <div className="flex items-center justify-between pt-1 border-t border-indigo-100/80">
@@ -270,7 +285,17 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             Cancel
           </button>
           <button
-            onClick={onClose}
+            onClick={() => {
+              try {
+                window.localStorage.setItem(
+                  "awy_voice_settings",
+                  JSON.stringify({ speechRate, speechPitch, selectedVoice, bargeInSensitivity })
+                );
+              } catch {
+                // ignore storage errors
+              }
+              onClose();
+            }}
             className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
           >
             Save Settings

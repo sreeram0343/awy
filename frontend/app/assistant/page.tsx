@@ -50,6 +50,9 @@ function AssistantWorkspace() {
   const [savedIds, setSavedIds] = useState<string[]>([]);
   const [comparingVehicles, setComparingVehicles] = useState<Vehicle[]>([]);
   const [conversation, setConversation] = useState<ConversationTurn[]>([]);
+  const [sessionId, setSessionId] = useState<string>(
+    () => `awy-conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  );
   const [externalPrompt, setExternalPrompt] = useState<string | null>(null);
 
   const [detailsVehicle, setDetailsVehicle] = useState<Vehicle | null>(null);
@@ -176,6 +179,7 @@ function AssistantWorkspace() {
 
   const handleClearConversation = useCallback(() => {
     setConversation([]);
+    setSessionId(`awy-conv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
     try {
       window.localStorage.removeItem("awy_customer_conversation");
     } catch {
@@ -217,6 +221,7 @@ function AssistantWorkspace() {
           <div className="mx-auto max-w-6xl">
             {activeTab === "assistant" && (
               <AutomotiveAssistant
+                sessionId={sessionId}
                 language={language}
                 setLanguage={setLanguage}
                 conversation={conversation}
@@ -343,7 +348,7 @@ function AssistantWorkspace() {
                           <span className="font-semibold uppercase tracking-wider text-slate-700">
                             {turn.sender === "user" ? "You" : "AWY Assistant"}
                           </span>
-                          <span>{new Date(turn.timestamp).toLocaleString()}</span>
+                          <span>{turn.timestamp}</span>
                         </div>
                         <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
                         {turn.vehicles && turn.vehicles.length > 0 && (

@@ -1,9 +1,52 @@
+import asyncio
+import re
 import time
-from typing import Optional, Tuple, Dict, Any
+from typing import Optional, Tuple, Dict, Any, List
 import httpx
 
 from app.core.config import settings
 from app.core.logging import logger
+
+
+def split_text_for_tts(text: str, max_chars: int = 320) -> List[str]:
+    """
+    Split long text into sentence-aligned chunks for low-latency,
+    uninterrupted TTS synthesis and sequential audio playback.
+    """
+    cleaned = re.sub(r"\s+", " ", (text or "")).strip()
+    if not cleaned:
+        return []
+    if len(cleaned) <= max_chars:
+        return [cleaned]
+
+    sentences = re.split(r"(?<=[.!?।])\s+", cleaned)
+    chunks: List[str] = []
+    current = ""
+    for sent in sentences:
+        if not sent:
+            continue
+        if len(current) + len(sent) + (1 if current else 0) <= max_chars:
+            current = f"{current} {sent}".strip() if current else sent
+        else:
+            if current:
+                chunks.append(current)
+            if len(sent) <= max_chars:
+                current = sent
+            else:
+                # Hard-split overly long single sentences on word boundaries
+                words = sent.split(" ")
+                part = ""
+                for w in words:
+                    if len(part) + len(w) + (1 if part else 0) <= max_chars:
+                        part = f"{part} {w}".strip() if part else w
+                    else:
+                        if part:
+                            chunks.append(part)
+                        part = w
+                current = part
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 class ElevenLabsService:
@@ -58,23 +101,39 @@ class ElevenLabsService:
             }
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=12.0) as client:
-                response = await client.post(endpoint, json=payload, headers=headers)
-                latency = round((time.time() - start_time) * 1000, 2)
+        max_attempts = 2
+        for attempt in range(1, max_attempts + 1):
+            try:
+                async with httpx.AsyncClient(timeout=20.0) as client:
+                    response = await client.post(endpoint, json=payload, headers=headers)
+                    latency = round((time.time() - start_time) * 1000, 2)
 
-                if response.status_code == 200:
-                    logger.info(f"ElevenLabs TTS succeeded ({len(response.content)} bytes, {latency}ms)")
-                    return response.content, "audio/mpeg", latency
-                else:
+                    if response.status_code == 200:
+                        logger.info(f"ElevenLabs TTS succeeded ({len(response.content)} bytes, {latency}ms)")
+                        return response.content, "audio/mpeg", latency
+                    if response.status_code in {429, 500, 502, 503, 504} and attempt < max_attempts:
+                        logger.warning(
+                            f"ElevenLabs TTS transient HTTP {response.status_code}, retrying..."
+                        )
+                        await asyncio.sleep(0.35 * attempt)
+                        continue
                     logger.warning(
                         f"ElevenLabs TTS returned HTTP {response.status_code}: {response.text[:200]}"
                     )
                     return None, "audio/mpeg", latency
-        except Exception as e:
-            latency = round((time.time() - start_time) * 1000, 2)
-            logger.error(f"ElevenLabs TTS connection error: {e}")
-            return None, "audio/mpeg", latency
+            except (httpx.TimeoutException, httpx.ConnectError, httpx.NetworkError) as e:
+                latency = round((time.time() - start_time) * 1000, 2)
+                if attempt < max_attempts:
+                    logger.warning(f"ElevenLabs TTS network error ({type(e).__name__}), retrying...")
+                    await asyncio.sleep(0.35 * attempt)
+                    continue
+                logger.error(f"ElevenLabs TTS connection error: {e}")
+                return None, "audio/mpeg", latency
+            except Exception as e:
+                latency = round((time.time() - start_time) * 1000, 2)
+                logger.error(f"ElevenLabs TTS unexpected error: {e}")
+                return None, "audio/mpeg", latency
+        return None, "audio/mpeg", round((time.time() - start_time) * 1000, 2)
 
     async def get_signed_conversation_url(
         self, agent_id: Optional[str] = None
