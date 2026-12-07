@@ -130,6 +130,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const [micLevel, setMicLevel] = useState(0);
   const [voiceState, setVoiceState] = useState<VoiceLifecycleState>("Ready");
   const [isMuted, setIsMuted] = useState(false);
+  const mutedRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
 
@@ -212,7 +213,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   const speakTextFallback = useCallback(
     (text: string, expectedTurnSeq: number) => {
-      if (isMuted || typeof window === "undefined" || !("speechSynthesis" in window)) {
+      if (mutedRef.current || typeof window === "undefined" || !("speechSynthesis" in window)) {
         setVoiceState("Ready");
         return;
       }
@@ -236,7 +237,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       window.speechSynthesis.cancel();
       let idx = 0;
       const speakNext = () => {
-        if (turnSeqRef.current !== expectedTurnSeq || idx >= chunks.length) {
+        if (turnSeqRef.current !== expectedTurnSeq || mutedRef.current || idx >= chunks.length) {
           setVoiceState("Ready");
           return;
         }
@@ -258,14 +259,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       };
       speakNext();
     },
-    [isMuted, language]
+    [language]
   );
 
   const playNextRef = useRef<((expectedTurnSeq: number, fallbackText?: string) => void) | null>(null);
 
   const playNextQueuedAudio = useCallback(
     (expectedTurnSeq: number, fallbackText?: string) => {
-      if (turnSeqRef.current !== expectedTurnSeq || isMuted) {
+      if (turnSeqRef.current !== expectedTurnSeq || mutedRef.current) {
         audioQueueRef.current = [];
         setVoiceState("Ready");
         return;
@@ -302,7 +303,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         }
       });
     },
-    [isMuted, speakTextFallback]
+    [speakTextFallback]
   );
 
   useEffect(() => {
@@ -317,7 +318,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       responseText?: string,
       expectedTurnSeq: number = turnSeqRef.current
     ) => {
-      if (isMuted || turnSeqRef.current !== expectedTurnSeq) {
+      if (mutedRef.current || turnSeqRef.current !== expectedTurnSeq) {
         setVoiceState("Ready");
         return;
       }
@@ -342,7 +343,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       audioQueueRef.current.push({ b64: audioB64, mime: resolvedMime });
       playNextQueuedAudio(expectedTurnSeq, responseText);
     },
-    [isMuted, playNextQueuedAudio, speakTextFallback, stopPlayback]
+    [playNextQueuedAudio, speakTextFallback, stopPlayback]
   );
 
   const sendQuery = useCallback(
@@ -389,6 +390,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           body: JSON.stringify({
             session_id: sessionId,
             text: trimmed,
+            synthesize_audio: !mutedRef.current,
             language,
             customer_id: linkedCustomerId || null,
           }),
@@ -680,8 +682,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           <button
             type="button"
             onClick={() => {
-              setIsMuted((prev) => !prev);
-              if (!isMuted) stopPlayback();
+              mutedRef.current = !isMuted;
+              setIsMuted(mutedRef.current);
+              if (mutedRef.current) {
+                stopPlayback();
+                if (voiceState === "Speaking") setVoiceState("Ready");
+              }
             }}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >

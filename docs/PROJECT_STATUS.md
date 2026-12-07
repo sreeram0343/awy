@@ -30,6 +30,10 @@ The live Chromium suite covers discovery and pricing of a seeded Swift, consente
 
 The full SQLite suite on the baseline `98e0aa9` and on the browser changes returned 94 passed and 13 failed. The failing voice and lifecycle tests include calls to a missing speech-synthesis method and provider-response contract mismatches.
 
+## Voice agent update, 7 December 2026
+
+The voice API again supports recorded English and Malayalam audio through Gemini, ElevenLabs speech synthesis, and session credentials for WebSocket and WebRTC clients. A muted browser turn renders the assistant reply and skips synthesis. The full backend suite passed all 110 tests. Chromium verified the muted Malayalam turn against FastAPI. Configured-provider tests used simulated responses. Live microphone, speaker, and provider-account verification remain open.
+
 ## Next Milestones (Environment / External-Dependent)
 
 1. Configure runtime `.env` (`DATABASE_URL` PostgreSQL + optional `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`).

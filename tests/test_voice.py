@@ -126,9 +126,9 @@ async def test_elevenlabs_network_failure_graceful_fallback(monkeypatch):
     monkeypatch.setattr(elevenlabs_service, "is_configured", lambda: True)
 
     async def _fail_tts(*args, **kwargs):
-        return None, "audio/mpeg", 42.0
+        return None, "audio/mpeg", 42.0, "network_error", "Provider unavailable."
 
-    monkeypatch.setattr(elevenlabs_service, "synthesize_speech", _fail_tts)
+    monkeypatch.setattr(elevenlabs_service, "synthesize_speech_detailed", _fail_tts)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         s1 = (await ac.post("/api/v1/voice/session", json={"language": "en"})).json()["data"]["session_id"]
@@ -140,6 +140,7 @@ async def test_elevenlabs_network_failure_graceful_fallback(monkeypatch):
         assert resp.status_code == 200
         data = resp.json()["data"]
         assert data["audio_provider"] == "elevenlabs_error"
+        assert data["provider_status"] == "network_error"
         assert data["audio_base64"] is None
         assert len(data["response_text"]) > 0
 
@@ -185,3 +186,81 @@ def test_websocket_interrupt_and_chunked_audio(monkeypatch):
 
         socket.send_json({"type": "stop"})
         assert socket.receive_json()["state"] == "ended"
+
+
+@pytest.mark.asyncio
+async def test_configured_voice_provider_contracts(monkeypatch):
+    import httpx
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "ELEVENLABS_AGENT_ID", "test-agent")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "test-voice")
+
+    def provider(req):
+        assert req.headers["xi-api-key"] == "test-key"
+        path = req.url.path
+        if path.endswith("/text-to-speech/test-voice"):
+            return httpx.Response(200, content=b"ID3-test", headers={"Content-Type": "audio/mpeg"})
+        if path.endswith("/models"):
+            return httpx.Response(200, json=[{"model_id": settings.ELEVENLABS_MODEL_ID}])
+        if path.endswith("/voices/test-voice"):
+            return httpx.Response(200, json={"voice_id": "test-voice"})
+        assert req.url.params["agent_id"] == "test-agent"
+        if path.endswith("/conversation/token"):
+            return httpx.Response(200, json={"token": "ephemeral-token"})
+        assert path.endswith("/conversation/get-signed-url")
+        return httpx.Response(200, json={"signed_url": "wss://example.invalid/session"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: AsyncClient(transport=httpx.MockTransport(provider), **kw))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        tts = (await client.post("/api/v1/voice/elevenlabs/tts", json={"text": "നമസ്കാരം"})).json()["data"]
+        assert tts["provider_status"] == "ok"
+        assert base64.b64decode(tts["audio_base64"]) == b"ID3-test"
+        session = (await client.post("/api/v1/voice/elevenlabs/session")).json()["data"]
+        assert session["conversation_token"] == "ephemeral-token"
+        assert session["signed_url"] == "wss://example.invalid/session"
+        diagnostics = (await client.get("/api/v1/voice/elevenlabs/verify")).json()["data"]
+        assert diagnostics["ready_for_tts"] and diagnostics["ready_for_agent_sdk"]
+        assert "ephemeral-token" not in str(diagnostics)
+        assert diagnostics["voice_status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_recorded_malayalam_transcription(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.core.config import settings
+
+    audio_bytes = b"RIFF" + bytes(512)
+    generate = AsyncMock(side_effect=[SimpleNamespace(text="നമസ്കാരം"), SimpleNamespace(text="__EMPTY__")])
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(voice_service, "gemini_client", SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate))))
+    payload = {"audio_base64": base64.b64encode(audio_bytes).decode(), "mime_type": "audio/wav", "language": "ml"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for transcript in ("നമസ്കാരം", ""):
+            response = await client.post("/api/v1/voice/transcribe", json=payload)
+            assert response.status_code == 200
+            assert response.json()["data"]["transcript"] == transcript
+        part, instruction = generate.await_args.kwargs["contents"]
+        assert part.inline_data.data == audio_bytes
+        assert part.inline_data.mime_type == "audio/wav"
+        assert "Malayalam" in instruction
+        monkeypatch.setattr(voice_service, "gemini_client", None)
+        assert (await client.post("/api/v1/voice/transcribe", json=payload)).status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_tts_rejects_non_audio_provider_success(monkeypatch):
+    import httpx
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "test-voice")
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"status": "unexpected"}))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: AsyncClient(transport=transport, **kw))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post("/api/v1/voice/elevenlabs/tts", json={"text": "Hello"})
+    assert response.status_code == 200
+    assert response.json()["data"]["audio_base64"] is None
+    assert response.json()["data"]["provider_status"] == "invalid_audio"

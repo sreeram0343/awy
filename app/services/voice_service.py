@@ -184,6 +184,150 @@ class VoiceService:
 
         return wav_io.getvalue()
 
+    async def transcribe_audio(
+        self, audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"
+    ) -> Tuple[str, float]:
+        """
+        Transcribes recorded customer speech using Gemini multimodal audio understanding.
+        Returns (transcript, latency_ms). Raises RuntimeError if Gemini is unavailable.
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            raise RuntimeError("Gemini audio transcription unavailable (GEMINI_API_KEY not configured).")
+
+        start_time = time.time()
+        clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
+        if clean_mime not in {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/aac"}:
+            clean_mime = "audio/webm"
+
+        lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
+        prompt = (
+            f"Transcribe the spoken human speech verbatim in {lang_hint}. "
+            "Output ONLY the transcribed words with punctuation, no labels or commentary. "
+            "If the audio contains only silence, static, or background noise with no intelligible speech, output exactly: __EMPTY__"
+        )
+        response = await asyncio.wait_for(
+            self.gemini_client.aio.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=[
+                    genai_types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+                    prompt,
+                ],
+                config=genai_types.GenerateContentConfig(
+                    temperature=0.0,
+                    max_output_tokens=256,
+                ),
+            ),
+            timeout=15,
+        )
+        latency = round((time.time() - start_time) * 1000, 2)
+        raw = (response.text or "").strip() if response else ""
+        if not raw or "__EMPTY__" in raw or raw in {"00:00", "0:00", "[silence]", "(silence)"}:
+            return "", latency
+        logger.info("gemini.stt.success mime=%s bytes=%d chars=%d latency_ms=%.2f", clean_mime, len(audio_bytes), len(raw), latency)
+        return raw, latency
+
+    async def refine_orchestrated_reply_with_gemini(
+        self,
+        user_text: str,
+        language: str,
+        draft_response: str,
+        selected_vehicles: Optional[List[Dict[str, Any]]] = None,
+        intent: Optional[str] = None,
+        session_id: Optional[str] = None,
+    ) -> str:
+        """
+        Uses Gemini to produce natural spoken conversational text grounded strictly in
+        AWY Agent Orchestration results (preserving exact prices, specs, EMI figures,
+        safety escalations, and unsupported-vehicle refusals).
+        """
+        if not self.gemini_client or not settings.GEMINI_API_KEY:
+            return draft_response
+
+        # Quote transactional results and ownership guidance exactly as the tools returned them.
+        if intent in {"finance", "appointment_coordination", "customer_resolution", "ownership_support", "human_handoff"}:
+            return draft_response
+
+        # Never rewrite strict safety escalations or missing-inventory refusals
+        low = draft_response.lower()
+        if any(tok in low for tok in ["immediately pull over", "emergency", "we do not currently have", "not in our verified inventory"]):
+            return draft_response
+
+        is_malayalam = language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in user_text)
+        session = self.get_session(session_id) if session_id else None
+
+        history_lines: List[str] = []
+        if session and session.conversation_history:
+            for turn in session.conversation_history[-4:]:
+                history_lines.append(f"{turn.get('role', 'user').capitalize()}: {turn.get('content', '')}")
+
+        grounding_vehicles = ""
+        if selected_vehicles:
+            grounding_vehicles = vehicle_knowledge.format_vehicle_context_for_llm(selected_vehicles[:4])
+
+        prompt_parts = []
+        if history_lines:
+            prompt_parts.append("RECENT HISTORY:\n" + "\n".join(history_lines))
+        prompt_parts.append(f"USER QUERY: {user_text}")
+        if intent:
+            prompt_parts.append(f"DETECTED INTENT: {intent}")
+        prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
+        if grounding_vehicles:
+            prompt_parts.append(f"VERIFIED VEHICLE RECORDS:\n{grounding_vehicles}")
+
+        system_instruction = (
+            "You are AWY (Agent With You), a friendly, knowledgeable male automotive companion for an Indian dealership. "
+            f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
+            "RULES:\n"
+            "1. Keep ALL exact numbers, prices in ₹/Lakh, EMI figures, NCAP ratings, model names, and tool facts identical to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
+            "2. Rewrite in 1 to 3 concise, natural spoken sentences optimized for text-to-speech playback (no markdown bullets, asterisks, or tables).\n"
+            "3. Never invent vehicles, prices, or policies not present in the authoritative output or verified vehicle records."
+        )
+
+        try:
+            response = await asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents="\n\n".join(prompt_parts),
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=0.2,
+                        max_output_tokens=360,
+                    ),
+                ),
+                timeout=10,
+            )
+            if response and response.text and response.text.strip():
+                spoken = response.text.strip()
+                if session:
+                    session.conversation_history.append({"role": "user", "content": user_text})
+                    session.conversation_history.append({"role": "assistant", "content": spoken})
+                    if len(session.conversation_history) > 12:
+                        session.conversation_history = session.conversation_history[-12:]
+                logger.info("gemini.orchestrated_reply.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
+                return spoken
+        except Exception as exc:
+            logger.warning("gemini.orchestrated_reply.fallback kind=%s", type(exc).__name__)
+
+        return draft_response
+
+    async def synthesize_speech_detailed(
+        self, text: str, voice_id: Optional[str] = None, model_id: Optional[str] = None, force_native: bool = False
+    ) -> Tuple[Optional[bytes], str, str, float, str, Optional[str]]:
+        """
+        Synthesizes real speech using ElevenLabs TTS when configured.
+        Never disguises synthetic sine tones as spoken audio; when unavailable,
+        returns structured provider status and error details for client fallback.
+        """
+        if not force_native and elevenlabs_service.is_configured():
+            audio_bytes, mime, latency, status_code, err_detail = await elevenlabs_service.synthesize_speech_detailed(
+                text, voice_id=voice_id, model_id=model_id
+            )
+            if audio_bytes:
+                return audio_bytes, mime, "elevenlabs", latency, "ok", None
+            return None, "text/plain", "elevenlabs_error", latency, status_code, err_detail
+
+        return None, "text/plain", "unconfigured", 0.0, "unconfigured", "ELEVENLABS_API_KEY is not configured."
+
     async def synthesize_speech(
         self, text: str, voice_id: Optional[str] = None, force_native: bool = False
     ) -> Tuple[Optional[bytes], str, str, float]:
@@ -308,14 +452,17 @@ class VoiceService:
 
                 combined_content = f"{conversation_context}User Query: {text}"
 
-                response = self.gemini_client.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=combined_content,
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=system_prompt,
-                        temperature=0.2,
-                        max_output_tokens=800,
-                    )
+                response = await asyncio.wait_for(
+                    self.gemini_client.aio.models.generate_content(
+                        model=settings.GEMINI_MODEL,
+                        contents=combined_content,
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=system_prompt,
+                            temperature=0.2,
+                            max_output_tokens=800,
+                        ),
+                    ),
+                    timeout=10,
                 )
                 if response and response.text:
                     resp_text = response.text.strip()
@@ -331,7 +478,7 @@ class VoiceService:
                         session.conversation_history.append({"role": "assistant", "content": resp_text})
                     return resp_text, v_vehicles, tool_trace, memory
             except Exception as e:
-                logger.warning(f"Gemini grounded reasoning error, falling back to local engine: {e}")
+                logger.warning("gemini.grounded_reply.fallback kind=%s", type(e).__name__)
 
         # 3. If vehicle query was matched deterministically, return it
         if v_resp is not None:

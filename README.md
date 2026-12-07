@@ -149,3 +149,5 @@ From a private operator terminal, use `python -m scripts.staff_access issue STAF
 Start the frontend from `frontend` with `npm ci` and `npm run dev`, then open `/staff`. Development defaults to the API at localhost:8000. Production builds use same-origin `/api/v1` unless `NEXT_PUBLIC_API_BASE_URL` is set at build time. Use HTTPS and a trusted API origin. Managers can update lead status and request appointments. The dealer must separately confirm availability.
 
 The [live browser testing guide](docs/TESTING.md#live-browser-handoff) covers the customer test-drive request and dealership handoff using disposable PostgreSQL and Qdrant services.
+
+AWY's voice API supports Gemini transcription and ElevenLabs speech synthesis. Typed and muted turns work without provider credentials. See the [voice test guide](docs/TESTING.md#voice-agent).

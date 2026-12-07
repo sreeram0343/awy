@@ -57,3 +57,9 @@ export AWY_E2E_STAFF_TOKEN
 unset AWY_E2E_STAFF_TOKEN
 docker stop awy-browser-pg awy-browser-qdrant
 ```
+
+## Voice agent
+
+The browser suite also exercises a muted Malayalam turn through the assistant and FastAPI. It checks the rendered reply and verifies that the request skips speech synthesis. To run only this scenario with the seeded stores and frontend build above, use `npm run test:e2e -- e2e/voice.spec.ts` in `frontend`.
+
+The backend voice tests cover English and Malayalam text turns, recorded-audio transcription, silence, provider outages, session credentials, and MP3 playback payloads. Configured-provider tests use simulated Gemini and ElevenLabs responses. Live speech quality and physical microphone capture require separate device verification.

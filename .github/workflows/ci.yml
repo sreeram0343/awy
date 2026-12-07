@@ -115,7 +115,7 @@ jobs:
           npm run build
           npx playwright install --with-deps --only-shell chromium
 
-      - name: Verify customer-to-dealership handoff
+      - name: Verify browser handoff and voice assistant
         run: |
           AWY_E2E_STAFF_TOKEN=$(python -m scripts.staff_access issue browser-manager apex-kerala-01 manager --hours 1)
           echo "::add-mask::$AWY_E2E_STAFF_TOKEN"
@@ -124,4 +124,4 @@ jobs:
           npm run test:e2e
 
       - name: Record verified revision
-        run: echo "Chromium customer-to-dealership handoff passed on \`${GITHUB_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Chromium handoff and muted Malayalam voice-agent turn passed on \`${GITHUB_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
