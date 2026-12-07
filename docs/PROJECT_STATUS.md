@@ -26,7 +26,7 @@ See also: [Product Specification](PRODUCT_SPEC.md) • [Environment Setup](ENV_S
 
 ## Browser verification update, 7 December 2026
 
-The live Chromium suite covers discovery and pricing of a seeded Swift, consented test-drive submission and manager verification of the requested slot after a page reload. The staff workspace now displays the appointment fields returned by the CRM API. The local run applied all five Alembic migrations on PostgreSQL 16 and verified 20 catalog models and 80 review vectors in remote Qdrant. See the [reproduction instructions](TESTING.md#live-browser-handoff) and [CI runs](https://github.com/sreeram0343/awy/actions/workflows/ci.yml) for per-commit results.
+The live Chromium suite covers discovery and pricing of a seeded Swift, consented test-drive submission and manager verification of the requested slot after a page reload. The staff workspace now displays the appointment fields returned by the CRM API. The local run applied all five Alembic migrations on PostgreSQL 16 and verified 20 catalog models and 80 review vectors in remote Qdrant. See the [reproduction instructions](TESTING.md#live-browser-handoff) for local setup. At commit `431bbda`, the browser and frontend jobs passed and the backend pytest job failed. [GitHub Actions run](https://github.com/sreeram0343/awy/actions/runs/47762550326).
 
 The full SQLite suite on the baseline `98e0aa9` and on the browser changes returned 94 passed and 13 failed. The failing voice and lifecycle tests include calls to a missing speech-synthesis method and provider-response contract mismatches.
 
