@@ -65,3 +65,63 @@ jobs:
 
       - name: Build production Next.js bundle
         run: npm run build
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: awy_test
+          POSTGRES_DB: awy_browser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 12
+      qdrant:
+        image: qdrant/qdrant:v1.20.0
+        ports:
+          - 6333:6333
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:awy_test@127.0.0.1:5432/awy_browser
+      QDRANT_URL: http://127.0.0.1:6333
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Migrate and verify pilot stores
+        run: |
+          pip install -r requirements.txt
+          curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
+          alembic upgrade head
+          python scripts/ingest_data.py
+          python -m scripts.verify_browser_seed
+
+      - name: Build frontend and install Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps --only-shell chromium
+
+      - name: Verify customer-to-dealership handoff
+        run: |
+          AWY_E2E_STAFF_TOKEN=$(python -m scripts.staff_access issue browser-manager apex-kerala-01 manager --hours 1)
+          echo "::add-mask::$AWY_E2E_STAFF_TOKEN"
+          export AWY_E2E_STAFF_TOKEN
+          cd frontend
+          npm run test:e2e
+
+      - name: Record verified revision
+        run: echo "Chromium customer-to-dealership handoff passed on \`${GITHUB_SHA}\`." >> "$GITHUB_STEP_SUMMARY"

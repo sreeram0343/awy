@@ -30,3 +30,30 @@ npm run build
 - `tests/test_phase2_agents_and_tools.py`: Tool permissions, approval gate, prompt-injection sanitizer, full English/Malayalam LangGraph discovery & handoff flows.
 - `tests/test_phase6_7_8_11.py`: Consent-aware memory grant/withdrawal, persistent feedback, real LangGraph evaluation suite, liveness/readiness/diagnostics/metrics probes, governed `ImprovementProposal` review lifecycle.
 - `tests/test_staff_access.py`, `tests/test_financial_*.py`, `tests/test_hybrid_search.py`, `tests/test_knowledge_base.py`, `tests/test_voice.py`, `tests/test_vehicle_intelligence_and_voice.py`, `tests/test_endpoints_extended.py`.
+
+## Live browser handoff
+
+The `browser` CI job runs desktop Chromium against the production Next.js build, FastAPI, PostgreSQL 16 with pgvector, and remote Qdrant. The test prices a seeded Swift, submits a consented request, and signs in as a manager in a separate session to check the vehicle, date, time and status after reload.
+
+To reproduce on Linux, activate the project's Python environment and run the following from the repository root. Use fresh disposable stores for each run. The fixture creates one real booking for the following week. The example uses loopback ports 15432 and 16333 for the stores and requires free ports 3000 and 8100 for Playwright's servers.
+
+```bash
+docker run -d --rm --name awy-browser-pg -p 127.0.0.1:15432:5432 \
+  -e POSTGRES_DB=awy_browser -e POSTGRES_PASSWORD=awy_test pgvector/pgvector:pg16
+docker run -d --rm --name awy-browser-qdrant -p 127.0.0.1:16333:6333 qdrant/qdrant:v1.20.0
+
+export DATABASE_URL=postgresql+asyncpg://postgres:awy_test@127.0.0.1:15432/awy_browser
+export QDRANT_URL=http://127.0.0.1:16333
+export NEXT_PUBLIC_API_URL=http://127.0.0.1:8100
+pip install -r requirements.txt
+until docker exec awy-browser-pg pg_isready -U postgres; do sleep 1; done
+curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
+alembic upgrade head
+python scripts/ingest_data.py
+python -m scripts.verify_browser_seed
+AWY_E2E_STAFF_TOKEN=$(python -m scripts.staff_access issue browser-manager apex-kerala-01 manager --hours 1)
+export AWY_E2E_STAFF_TOKEN
+(cd frontend && npm ci && npm run build && npx playwright install --with-deps --only-shell chromium && npm run test:e2e)
+unset AWY_E2E_STAFF_TOKEN
+docker stop awy-browser-pg awy-browser-qdrant
+```

@@ -24,8 +24,14 @@ See also: [Product Specification](PRODUCT_SPEC.md) • [Environment Setup](ENV_S
 
 ---
 
+## Browser verification update, 7 December 2026
+
+The live Chromium suite covers discovery and pricing of a seeded Swift, consented test-drive submission and manager verification of the requested slot after a page reload. The staff workspace now displays the appointment fields returned by the CRM API. The local run applied all five Alembic migrations on PostgreSQL 16 and verified 20 catalog models and 80 review vectors in remote Qdrant. See the [reproduction instructions](TESTING.md#live-browser-handoff) and [CI runs](https://github.com/sreeram0343/awy/actions/workflows/ci.yml) for per-commit results.
+
+The full SQLite suite on the baseline `98e0aa9` and on the browser changes returned 94 passed and 13 failed. The failing voice and lifecycle tests include calls to a missing speech-synthesis method and provider-response contract mismatches.
+
 ## Next Milestones (Environment / External-Dependent)
 
 1. Configure runtime `.env` (`DATABASE_URL` PostgreSQL + optional `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`).
-2. Run live Playwright browser E2E verification against live FastAPI + Next.js + PostgreSQL + Qdrant processes.
+2. Verify bilingual speech on real devices with configured providers.
 3. Execute container deployment drill with `docker-compose.prod.yml` and PostgreSQL backup/restore check.

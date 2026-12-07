@@ -118,11 +118,11 @@ interface LeadRow {
 interface AppointmentRow {
   id: string;
   customer_name: string;
-  customer_phone: string;
-  vehicle_model: string;
-  dealership_location: string;
-  preferred_date: string;
-  preferred_time_slot: string;
+  phone: string;
+  vehicle: string;
+  dealership: string;
+  date: string;
+  time_slot: string;
   status: string;
   notes?: string;
 }
@@ -700,7 +700,7 @@ export function StaffPortal() {
                       >
                         <div>
                           <span className="font-semibold text-slate-900">{a.customer_name}</span> •{" "}
-                          {a.vehicle_model} • {a.preferred_date} ({a.preferred_time_slot})
+                          {a.vehicle} • {a.date} ({a.time_slot})
                         </div>
                         {isManager && (
                           <div className="flex gap-2">
@@ -938,15 +938,17 @@ export function StaffPortal() {
                 {appointments.map((apt) => (
                   <div
                     key={apt.id}
+                    aria-label={`Test drive for ${apt.customer_name}`}
+                    role="group"
                     className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4"
                   >
                     <div>
                       <p className="text-sm font-semibold text-slate-900">
-                        {apt.customer_name} • {apt.vehicle_model}
+                        {apt.customer_name} • {apt.vehicle}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {apt.customer_phone} • {apt.dealership_location} • {apt.preferred_date} (
-                        {apt.preferred_time_slot})
+                        {apt.phone} • {apt.dealership} • {apt.date} (
+                        {apt.time_slot})
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
