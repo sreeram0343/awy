@@ -179,3 +179,17 @@ async def test_governed_improvement_proposals_lifecycle(client, test_db):
     )
     assert rb_resp.status_code == 200
     assert rb_resp.json()["data"]["status"] == "rolled_back"
+
+
+@pytest.mark.asyncio
+async def test_profile_lookup_rejects_conflicting_contacts(client):
+    path = "/api/v1/memory/customers"
+    first = {"name": "First", "phone": "9000000001", "email": "first@example.invalid"}
+    second = {"name": "Second", "phone": "9000000002", "email": "second@example.invalid"}
+    saved = (await client.post(path, json=first)).json()["data"]
+    assert (await client.post(path, json=second)).status_code == 200
+    for email in (second["email"], "different@example.invalid"):
+        response = await client.post(path, json={**first, "email": email})
+        assert response.status_code == 409
+        assert saved["id"] not in response.text
+    assert (await client.post(path, json=first)).json()["data"]["id"] == saved["id"]

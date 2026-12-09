@@ -93,12 +93,16 @@ export const MyVehiclesView: React.FC<MyVehiclesViewProps> = ({
           preferred_language: language,
         }),
       });
+      if (res.status === 409) {
+        setErrorMsg("These contact details do not identify a single profile. Check your details or contact the dealership.");
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const cid = json.data.id as string;
       window.localStorage.setItem("awy_customer_id", cid);
       setCustomerId(cid);
-      setStatusMsg("Verified customer profile linked for post-purchase tracking.");
+      setStatusMsg("Customer profile linked for post-purchase tracking.");
       await loadOwned(cid);
     } catch {
       setErrorMsg("Unable to verify or create customer profile.");

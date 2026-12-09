@@ -3,7 +3,7 @@ from typing import Any, Dict, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -47,20 +47,23 @@ async def create_or_get_customer(
     db: AsyncSession = Depends(get_db),
 ):
     customer: Optional[Customer] = None
+    contacts = []
     if payload.phone:
-        customer = await db.scalar(
-            select(Customer).where(
-                Customer.dealership_id == payload.dealership_id,
-                Customer.phone == payload.phone,
-            )
-        )
-    if customer is None and payload.email:
-        customer = await db.scalar(
-            select(Customer).where(
-                Customer.dealership_id == payload.dealership_id,
-                Customer.email == payload.email,
-            )
-        )
+        contacts.append(Customer.phone == payload.phone)
+    if payload.email:
+        contacts.append(Customer.email == payload.email)
+    if contacts:
+        matches = (await db.scalars(
+            select(Customer).where(Customer.dealership_id == payload.dealership_id, or_(*contacts)).limit(2)
+        )).all()
+        if len(matches) > 1:
+            raise HTTPException(409, "Contact details do not identify a single profile.")
+        if matches:
+            customer = matches[0]
+            if (payload.phone and customer.phone and payload.phone != customer.phone) or (
+                payload.email and customer.email and payload.email != customer.email
+            ):
+                raise HTTPException(409, "Contact details do not identify a single profile.")
     if customer is None:
         customer = Customer(
             dealership_id=payload.dealership_id,

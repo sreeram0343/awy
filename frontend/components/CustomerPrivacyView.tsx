@@ -70,6 +70,10 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
           email: email.trim() || null,
         }),
       });
+      if (res.status === 409) {
+        setErrorMsg("These contact details do not identify a single profile. Check your details or contact the dealership.");
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       const cid = json.data.id as string;
