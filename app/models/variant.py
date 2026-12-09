@@ -22,7 +22,7 @@ class Variant(Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     fuel_type: Mapped[str] = mapped_column(String(20), nullable=False, index=True)  # Petrol, Diesel, EV, CNG, Hybrid
-    transmission: Mapped[str] = mapped_column(String(20), nullable=False, index=True)  # Manual, Automatic, AMT, Single-Speed
+    transmission: Mapped[str] = mapped_column(String(80), nullable=False, index=True)  # Manual, Automatic, AMT, Single-Speed
     engine_capacity_cc: Mapped[Optional[float]] = mapped_column(Numeric(6, 2), nullable=True)
     motor_power_kw: Mapped[Optional[float]] = mapped_column(Numeric(6, 2), nullable=True)
     battery_capacity_kwh: Mapped[Optional[float]] = mapped_column(Numeric(5, 2), nullable=True)
