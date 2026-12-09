@@ -156,6 +156,10 @@ async def transcribe_voice_audio(payload: VoiceTranscribeRequest):
     except Exception:
         raise HTTPException(422, "Invalid base64 audio payload.") from None
 
+    mime = payload.mime_type.partition(";")[0].strip().lower()
+    if mime not in {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/aac"}:
+        raise HTTPException(415, "Unsupported recording format.")
+
     if len(audio_bytes) < 256:
         return APIEnvelope[Dict[str, Any]](data={"transcript": "", "language": payload.language, "latency_ms": 0.0, "provider": "gemini"})
     if len(audio_bytes) > 5 * 1024 * 1024:
@@ -175,6 +179,8 @@ async def transcribe_voice_audio(payload: VoiceTranscribeRequest):
                 "provider": settings.LLM_PROVIDER,
             }
         )
+    except TimeoutError:
+        raise HTTPException(504, "Speech transcription timed out. Please retry or use text input.") from None
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from None
     except Exception as exc:

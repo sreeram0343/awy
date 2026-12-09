@@ -264,3 +264,20 @@ async def test_tts_rejects_non_audio_provider_success(monkeypatch):
     assert response.status_code == 200
     assert response.json()["data"]["audio_base64"] is None
     assert response.json()["data"]["provider_status"] == "invalid_audio"
+
+
+@pytest.mark.asyncio
+async def test_transcription_rejects_unsupported_format_and_reports_timeout(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    transcribe = AsyncMock(side_effect=TimeoutError)
+    monkeypatch.setattr(voice_service, "transcribe_audio", transcribe)
+    payload = {"audio_base64": base64.b64encode(bytes(512)).decode(), "mime_type": "text/plain"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        unsupported = await client.post("/api/v1/voice/transcribe", json=payload)
+        assert unsupported.status_code == 415
+        transcribe.assert_not_awaited()
+        payload["mime_type"] = "audio/webm;codecs=opus"
+        timeout = await client.post("/api/v1/voice/transcribe", json=payload)
+        assert timeout.status_code == 504
+        transcribe.assert_awaited_once()

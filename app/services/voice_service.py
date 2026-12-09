@@ -196,8 +196,6 @@ class VoiceService:
 
         start_time = time.time()
         clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
-        if clean_mime not in {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg", "audio/mp3", "audio/aac"}:
-            clean_mime = "audio/webm"
 
         lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
         prompt = (

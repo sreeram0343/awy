@@ -9,7 +9,7 @@ The only authorized Git remote is `https://github.com/sreeram0343/awy.git`, and 
 - Preserve existing project functionality and commit authorship; never force-push or rewrite published history.
 - Create meaningful, logically grouped commits after completing development tasks using short, descriptive commit messages (preferably under 50 characters).
 - Run relevant backend (`pytest tests -q`, `alembic upgrade head`) and frontend (`npm run lint`, `npx tsc --noEmit`, `npm run build`) checks before pushing.
-- Automatically push verified changes to `main` when authorized (`git push origin main`).
+- Commit completed changes on `main` and push only to `origin main` after verification.
 - Never commit API keys, bearer credentials, customer PII, or `.env` files.
 - Never push to an incorrect repository.
 - Verify every push before and after running `git push`.
