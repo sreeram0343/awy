@@ -151,3 +151,5 @@ Start the frontend from `frontend` with `npm ci` and `npm run dev`, then open `/
 The [live browser testing guide](docs/TESTING.md#live-browser-handoff) covers the customer test-drive request and dealership handoff using disposable PostgreSQL and Qdrant services.
 
 AWY's voice API supports Gemini transcription and ElevenLabs speech synthesis. Typed and muted turns work without provider credentials. See the [voice test guide](docs/TESTING.md#voice-agent).
+
+See the [December release assessment](docs/PROJECT_STATUS.md#release-assessment-9-december-2026) for feature coverage, the disposable deployment drill, and remaining pilot qualification work.

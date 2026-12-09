@@ -32,6 +32,8 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
   onToggleFavourite,
 }) => {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedMake, setSelectedMake] = useState<string>("All");
@@ -49,6 +51,7 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
 
   // Fetch verified vehicles from backend with debounce
   useEffect(() => {
+    const controller = new AbortController();
     const fetchVehicles = async () => {
       setLoading(true);
       try {
@@ -61,148 +64,24 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
         if (minNcap > 0) params.append("min_ncap", minNcap.toString());
 
         const url = `${API_V1_BASE}/vehicles?${params.toString()}`;
-        const res = await fetch(url);
-        if (res.ok) {
-          const json = await res.json();
-          if (json.data && Array.isArray(json.data)) {
-            setVehicles(json.data);
-            setLoading(false);
-            return;
-          }
-        }
+        const res = await fetch(url, { signal: controller.signal });
+        if (!res.ok) throw new Error("Catalog unavailable");
+        const json = await res.json();
+        if (!Array.isArray(json.data)) throw new Error("Invalid catalog response");
+        if (controller.signal.aborted) return;
+        setVehicles(json.data);
+        setCatalogFailed(false);
       } catch {
-        // Fallback to local verified inventory
+        if (controller.signal.aborted) return;
+        setVehicles([]);
+        setCatalogFailed(true);
       }
-
-      // Hardcoded fallback verified dataset with 6 vehicles
-      setVehicles([
-        {
-          id: "11111111-1111-1111-1111-111111111111",
-          make: "Tata",
-          model: "Nexon",
-          variant: "Fearless Plus S",
-          category: "SUV",
-          body_type: "SUV",
-          fuel_type: "Petrol",
-          transmission: "7-Speed DCA",
-          ex_showroom_price: 1349000.0,
-          ncap_rating: 5,
-          mileage_kpl: 17.44,
-          seating_capacity: 5,
-          ground_clearance_mm: 208,
-          boot_space_litres: 382,
-          airbags_count: 6,
-          warranty_years: 3,
-          key_features: ["360 Degree Camera", "Ventilated Front Seats", "Voice Sunroof", "Wireless CarPlay", "Air Purifier"],
-          image_url: "/vehicles/tata_nexon.jpg",
-        },
-        {
-          id: "22222222-2222-2222-2222-222222222222",
-          make: "Hyundai",
-          model: "Creta",
-          variant: "SX (O) 1.5 Turbo",
-          category: "SUV",
-          body_type: "SUV",
-          fuel_type: "Petrol",
-          transmission: "7-Speed DCT",
-          ex_showroom_price: 1999000.0,
-          ncap_rating: 4,
-          mileage_kpl: 18.4,
-          seating_capacity: 5,
-          ground_clearance_mm: 190,
-          boot_space_litres: 433,
-          airbags_count: 6,
-          warranty_years: 3,
-          key_features: ["Level 2 ADAS (19 Features)", "Dual-zone Climate Control", "Bose 8-Speaker Audio", "Panoramic Sunroof"],
-          image_url: "/vehicles/hyundai_creta.jpg",
-        },
-        {
-          id: "33333333-3333-3333-3333-333333333333",
-          make: "Tata",
-          model: "Nexon EV",
-          variant: "Empowered Plus Long Range",
-          category: "SUV",
-          body_type: "Electric SUV",
-          fuel_type: "Electric",
-          transmission: "Single-Speed Automatic",
-          ex_showroom_price: 1699000.0,
-          ev_range_km: 465.0,
-          ncap_rating: 5,
-          seating_capacity: 5,
-          ground_clearance_mm: 190,
-          boot_space_litres: 350,
-          airbags_count: 6,
-          warranty_years: 8,
-          key_features: ["V2V & V2L Charging", "12.3-inch Cinematic Touchscreen", "Paddle Shifters Multi-Regen", "Fast DC Charging"],
-          image_url: "/vehicles/tata_nexon_ev.jpg",
-        },
-        {
-          id: "44444444-4444-4444-4444-444444444444",
-          make: "Mahindra",
-          model: "XUV700",
-          variant: "AX7 L AWD",
-          category: "SUV",
-          body_type: "7-Seater SUV",
-          fuel_type: "Diesel",
-          transmission: "6-Speed Automatic",
-          ex_showroom_price: 2399000.0,
-          ncap_rating: 5,
-          mileage_kpl: 16.57,
-          seating_capacity: 7,
-          ground_clearance_mm: 200,
-          boot_space_litres: 450,
-          airbags_count: 7,
-          warranty_years: 3,
-          key_features: ["Sony 3D 12-Speaker Sound", "Smart Door Handles", "Personalized Safety Alerts", "Dual HD Super-screens"],
-          image_url: "/vehicles/tata_nexon.jpg",
-        },
-        {
-          id: "55555555-5555-5555-5555-555555555555",
-          make: "Maruti Suzuki",
-          model: "Grand Vitara",
-          variant: "Alpha Plus Strong Hybrid",
-          category: "SUV",
-          body_type: "Hybrid SUV",
-          fuel_type: "Hybrid",
-          transmission: "e-CVT",
-          ex_showroom_price: 1993000.0,
-          ncap_rating: 4,
-          mileage_kpl: 27.97,
-          seating_capacity: 5,
-          ground_clearance_mm: 210,
-          boot_space_litres: 373,
-          airbags_count: 6,
-          warranty_years: 3,
-          key_features: ["Strong Hybrid Self-charging", "Head-Up Display (HUD)", "Panoramic Sunroof", "EV Only Drive Mode"],
-          image_url: "/vehicles/hyundai_creta.jpg",
-        },
-        {
-          id: "66666666-6666-6666-6666-666666666666",
-          make: "Tata",
-          model: "Punch",
-          variant: "Creative Flagship DT",
-          category: "Compact SUV",
-          body_type: "Compact SUV",
-          fuel_type: "Petrol",
-          transmission: "5-Speed AMT",
-          ex_showroom_price: 980000.0,
-          ncap_rating: 5,
-          mileage_kpl: 18.82,
-          seating_capacity: 5,
-          ground_clearance_mm: 187,
-          boot_space_litres: 366,
-          airbags_count: 2,
-          warranty_years: 3,
-          key_features: ["90-degree Door Opening", "5-Star Global NCAP", "Traction Pro Mode", "Harman Infotainment"],
-          image_url: "/vehicles/tata_nexon.jpg",
-        },
-      ]);
       setLoading(false);
     };
 
     const timer = setTimeout(fetchVehicles, 150);
-    return () => clearTimeout(timer);
-  }, [searchQuery, selectedMake, selectedFuel, selectedCategory, maxPrice, minNcap]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [searchQuery, selectedMake, selectedFuel, selectedCategory, maxPrice, minNcap, attempt]);
 
   // Client-side filtering & sorting
   const filteredVehicles = vehicles
@@ -378,6 +257,11 @@ export const VehicleCatalogView: React.FC<VehicleCatalogViewProps> = ({
                 <div className="h-4 w-1/2 rounded bg-slate-100" />
               </div>
             ))}
+          </div>
+        ) : catalogFailed ? (
+          <div role="alert">
+            The vehicle catalog is unavailable.{" "}
+            <button onClick={() => setAttempt(value => value + 1)}>Retry</button>
           </div>
         ) : filteredVehicles.length === 0 ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-16 text-center">

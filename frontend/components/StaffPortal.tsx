@@ -103,15 +103,14 @@ interface EvalTelemetry {
 
 interface LeadRow {
   id: string;
-  customer_name: string;
-  customer_phone: string;
-  customer_email?: string;
+  user_name: string;
+  user_phone: string;
+  user_email?: string;
   intent_category?: string;
-  preferred_vehicle?: string;
+  vehicle_name?: string;
   budget_max?: number;
   status: string;
   notes?: string;
-  conversation_summary?: string;
   created_at: string;
 }
 
@@ -171,12 +170,13 @@ interface ProposalRow {
 }
 
 interface DiagnosticsPayload {
-  app_env?: string;
-  database_backend?: string;
-  llm_provider?: string;
-  qdrant_mode?: string;
-  elevenlabs_configured?: boolean;
-  staff_auth_configured?: boolean;
+  environment: string;
+  database_engine: string;
+  qdrant_target: string;
+  services: {
+    gemini_llm: { provider: string };
+    elevenlabs_voice: { configured: boolean };
+  };
 }
 
 async function staffFetch<T>(
@@ -311,7 +311,7 @@ export function StaffPortal() {
       setProposals(propRes.data || []);
       setEvalTelemetry(evalRes.data || null);
       setDiagnostics(diagRes.data || null);
-      setReadyStatus(readyRes.status || readyRes.data?.status || "ready");
+      setReadyStatus(readyRes.data?.status ?? "unknown");
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : "Failed to load dealership data.");
     }
@@ -789,6 +789,8 @@ export function StaffPortal() {
                 className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800"
               >
                 <option value="all">All Stages</option>
+                <option value="sent">Sent</option>
+                <option value="created">Created</option>
                 <option value="new">New</option>
                 <option value="contacted">Contacted</option>
                 <option value="test_drive_booked">Test Drive Booked</option>
@@ -810,11 +812,11 @@ export function StaffPortal() {
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">{lead.customer_name}</p>
+                        <p className="text-sm font-semibold text-slate-900">{lead.user_name}</p>
                         <p className="text-xs text-slate-500">
-                          {lead.customer_phone}
-                          {lead.customer_email ? ` • ${lead.customer_email}` : ""}
-                          {lead.preferred_vehicle ? ` • Interest: ${lead.preferred_vehicle}` : ""}
+                          {lead.user_phone}
+                          {lead.user_email ? ` • ${lead.user_email}` : ""}
+                          {lead.vehicle_name ? ` • Interest: ${lead.vehicle_name}` : ""}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -823,11 +825,13 @@ export function StaffPortal() {
                         </span>
                         {isManager && (
                           <select
-                            aria-label={`Change status for ${lead.customer_name}`}
+                            aria-label={`Change status for ${lead.user_name}`}
                             value={lead.status}
                             onChange={(e) => void handleLeadStatus(lead.id, e.target.value)}
                             className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-800"
                           >
+                            {lead.status === "created" && <option value="created">created</option>}
+                            <option value="sent">sent</option>
                             <option value="new">new</option>
                             <option value="contacted">contacted</option>
                             <option value="test_drive_booked">test_drive_booked</option>
@@ -837,9 +841,9 @@ export function StaffPortal() {
                         )}
                       </div>
                     </div>
-                    {lead.conversation_summary && (
+                    {lead.notes && (
                       <p className="mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
-                        {lead.conversation_summary}
+                        {lead.notes}
                       </p>
                     )}
                   </div>
@@ -1437,31 +1441,31 @@ export function StaffPortal() {
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <dt className="text-slate-500">Environment</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.app_env ?? "unknown"}
+                    {diagnostics?.environment ?? "unknown"}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <dt className="text-slate-500">Database Backend</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.database_backend ?? "unknown"}
+                    {diagnostics?.database_engine ?? "unknown"}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <dt className="text-slate-500">Vector Store Mode</dt>
+                  <dt className="text-slate-500">Vector Store Target</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.qdrant_mode ?? "unknown"}
+                    {diagnostics?.qdrant_target ?? "unknown"}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <dt className="text-slate-500">LLM Provider</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.llm_provider ?? "unknown"}
+                    {diagnostics?.services?.gemini_llm.provider ?? "unknown"}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <dt className="text-slate-500">ElevenLabs Voice</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.elevenlabs_configured ? "Configured" : "Not configured"}
+                    {diagnostics?.services?.elevenlabs_voice.configured ? "Configured" : "Not configured"}
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">

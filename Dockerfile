@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip wheel --no-cache-dir --no-deps --wheel-dir /wheels -r requirements.txt
+RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
 
 FROM python:3.12-slim AS runtime
 
@@ -21,7 +21,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=builder /wheels /wheels
 RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/* && rm -rf /wheels
 
-COPY --chown=awy:awy . .
+COPY --chown=awy:awy app ./app
+COPY --chown=awy:awy alembic ./alembic
+COPY --chown=awy:awy scripts ./scripts
+COPY --chown=awy:awy data ./data
+COPY --chown=awy:awy alembic.ini ./
 USER awy
 
 EXPOSE 8000

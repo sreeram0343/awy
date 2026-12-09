@@ -39,3 +39,20 @@ The voice API again supports recorded English and Malayalam audio through Gemini
 1. Configure runtime `.env` (`DATABASE_URL` PostgreSQL + optional `GEMINI_API_KEY` and `ELEVENLABS_API_KEY`).
 2. Verify bilingual speech on real devices with configured providers.
 3. Execute container deployment drill with `docker-compose.prod.yml` and PostgreSQL backup/restore check.
+
+## Release assessment, 9 December 2026
+
+**Pilot software is testable end to end. General availability still needs verified customer identity, verified manufacturer data, and live device/provider qualification.** The December 3 component classifications describe implementation progress. Use the evidence below to assess release readiness.
+
+| Product capability | Verification and remaining boundary |
+| --- | --- |
+| Public website and workspace navigation | Chromium opens the public site, all nine customer views, and all twelve manager views. Navigation checks establish rendering. They do not exercise every control on each screen. |
+| Discovery and comparison | Seed ingestion and backend tests exercise hybrid retrieval, constraints, catalog details and comparison. Chromium checks a seeded Swift and recovery from a catalog outage. Results depend on the pilot dataset and its freshness. |
+| Advocacy, finance, leads and test drives | Agent and finance tests exercise commute advice, prices, EMI and consent. Chromium checks the displayed finance values, appointment persistence after reload, separate sales consent, lead contact details and a manager's stage change. |
+| Ownership, service, warranty and complaints | Lifecycle tests cover registration, schedule guidance, collision prevention, safety escalation and staff resolution. Service guidance includes pilot reference rules. Manufacturer-specific warranty and live recall coverage require authoritative data agreements and validation. |
+| Privacy and staff access | API tests cover consent withdrawal, customer memory, roles and dealership boundaries. Customer lookup currently accepts contact details and customer routes use profile identifiers. Production access to personal records requires verified customer sessions and an enrollment/recovery policy before onboarding real customers. |
+| Agent evaluation, feedback and supervised changes | Tests exercise tool approvals, stored feedback, multilingual scenarios and the proposal review lifecycle. A benchmark pass establishes behavior on those scenarios only. |
+| Voice | English and Malayalam API tests use simulated Gemini and ElevenLabs responses. Chromium verifies a muted Malayalam turn. Paid-account permissions, actual recognition accuracy, audible output, and interruption on real devices remain unverified. |
+| Operations and recovery | CI includes a disposable production Compose startup, public/customer/staff route probes, PostgreSQL catalog dump and restoration into a second database. A complete incident rehearsal also requires vector backups, operational secrets, target infrastructure and an agreed recovery objective. |
+
+The Compose drill targets fresh stores. For existing Qdrant volumes, follow the vendor-supported intermediate upgrade sequence or rebuild a fresh collection from source and validate it before switching traffic.

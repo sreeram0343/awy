@@ -125,3 +125,39 @@ jobs:
 
       - name: Record verified revision
         run: echo "Chromium handoff and muted Malayalam voice-agent turn passed on \`${GITHUB_SHA}\`." >> "$GITHUB_STEP_SUMMARY"
+
+  deployment-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: docker-compose.prod.yml
+      POSTGRES_USER: awy
+      POSTGRES_PASSWORD: disposable_drill_password
+      POSTGRES_DB: awy_drill
+      SECRET_KEY: disposable_drill_secret_for_local_runner
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated production stack
+        run: docker compose up --build --detach --wait --wait-timeout 180
+      - name: Check application routes and backing stores
+        run: |
+          curl -fsS http://localhost:8000/api/v1/health | jq -e '.data.database.engine == "postgresql+asyncpg" and .data.qdrant.host == "qdrant" and .data.qdrant.collection_exists'
+          for route in / /assistant /staff; do
+            curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://localhost:3000$route" -o /dev/null
+          done
+      - name: Restore pilot catalog in a second database
+        run: |
+          curl -fsS http://localhost:8000/api/v1/vehicles | jq -e '.data | length > 0'
+          docker compose exec -T postgres createdb -U awy awy_restored
+          docker compose exec -T postgres pg_dump -U awy -Fc awy_drill | docker compose exec -T postgres pg_restore --exit-on-error -U awy -d awy_restored
+          for db in awy_drill awy_restored; do
+            docker compose exec -T postgres psql -XAt -U awy -d "$db" -c 'SELECT id, make, model FROM vehicles ORDER BY id' > "$RUNNER_TEMP/$db.tsv"
+          done
+          test -s "$RUNNER_TEMP/awy_drill.tsv"
+          diff "$RUNNER_TEMP/awy_drill.tsv" "$RUNNER_TEMP/awy_restored.tsv"
+      - name: Collect startup diagnostics on failure
+        if: failure()
+        run: docker compose logs --tail 60
+      - name: Remove disposable stack
+        if: always()
+        run: docker compose down --volumes

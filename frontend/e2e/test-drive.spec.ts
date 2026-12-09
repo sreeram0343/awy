@@ -55,6 +55,7 @@ test("a customer can price a Swift and request a test drive visible to dealershi
   const submit = page.getByRole("button", { name: "Submit Request" });
   await expect(submit).toBeDisabled();
   await page.getByLabel(/I provide consent/).check();
+  await page.getByLabel(/I also consent to a sales follow-up/).check();
   const [booking] = await Promise.all([
     page.waitForResponse("**/leads/appointments/request"),
     submit.click(),
@@ -79,6 +80,12 @@ test("a customer can price a Swift and request a test drive visible to dealershi
       await expect(row.getByText("requested", { exact: true })).toBeVisible();
     }
     await verifyAppointment();
+    await staff.getByRole("button", { name: "Leads", exact: true }).click();
+    await expect(staff.getByText(customer, { exact: true })).toBeVisible();
+    await expect(staff.getByText(/9000000000/).filter({ hasText: "Swift" })).toBeVisible();
+    const stage = staff.getByLabel(`Change status for ${customer}`);
+    await stage.selectOption("contacted");
+    await expect(staff.getByText("Lead stage updated.")).toBeVisible();
     await staff.reload();
     await verifyAppointment();
   } finally {

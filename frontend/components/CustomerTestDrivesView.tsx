@@ -22,13 +22,11 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
   vehicles,
   language,
 }) => {
-  const [selectedVehicle, setSelectedVehicle] = useState(
-    vehicles[0]
-      ? `${vehicles[0].make} ${vehicles[0].model} ${vehicles[0].variant}`
-      : "Tata Nexon Fearless Plus S"
-  );
+  const [variantId, setVariantId] = useState("");
+  const variant = vehicles.find(v => v.id === variantId) ?? vehicles[0];
+  const selectedVehicle = variant ? `${variant.make} ${variant.model} ${variant.variant}` : "";
   const [dealershipId, setDealershipId] = useState("apex-kerala-01");
-  const [preferredDate, setPreferredDate] = useState("2027-02-20");
+  const [preferredDate, setPreferredDate] = useState("");
   const [preferredSlot, setPreferredSlot] = useState("10:00 AM");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
@@ -88,6 +86,7 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
           customer_phone: customerPhone.trim(),
           customer_email: customerEmail.trim() || null,
           vehicle_model: selectedVehicle,
+          variant_id: variant?.id,
           dealership_id: dealershipId,
           dealership_location: locations[dealershipId] || "Apex Motors Kochi Central",
           preferred_date: preferredDate,
@@ -152,20 +151,15 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
           <div>
             <label className="mb-1 block font-semibold text-slate-700">Vehicle</label>
             <select
-              value={selectedVehicle}
-              onChange={(e) => setSelectedVehicle(e.target.value)}
+              required
+              value={variant?.id ?? ""}
+              onChange={(e) => setVariantId(e.target.value)}
               className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-slate-800"
             >
-              {(vehicles.length > 0
-                ? vehicles.map((v) => `${v.make} ${v.model} ${v.variant}`)
-                : [
-                    "Tata Nexon Fearless Plus S",
-                    "Hyundai Creta SX (O) 1.5 Turbo",
-                    "Tata Nexon EV Empowered Plus Long Range",
-                  ]
-              ).map((label) => (
-                <option key={label} value={label}>
-                  {label}
+              {!variant && <option value="">Vehicle catalog unavailable</option>}
+              {vehicles.map(v => (
+                <option key={v.id} value={v.id}>
+                  {v.make} {v.model} {v.variant}
                 </option>
               ))}
             </select>
@@ -213,6 +207,7 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
             <div className="flex items-end">
               <button
                 type="button"
+                disabled={!variant || !preferredDate}
                 onClick={() => void handleCheckAvailability()}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 font-semibold text-slate-700 hover:bg-slate-100"
               >
@@ -270,7 +265,7 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
 
           <button
             type="submit"
-            disabled={submitting || !consentGiven}
+            disabled={submitting || !consentGiven || !variant || !preferredDate}
             className="w-full rounded-xl bg-indigo-600 py-2.5 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             {submitting ? "Submitting Request..." : "Submit Test-Drive Request"}
