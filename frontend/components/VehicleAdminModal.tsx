@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Vehicle } from "./VehicleCard";
+import type { Vehicle } from "../lib/vehicle";
 import { API_V1_BASE } from "../lib/api";
 
 interface VehicleAdminModalProps {

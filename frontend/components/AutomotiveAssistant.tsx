@@ -1,8 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
-import { Vehicle, VehicleCard } from "./VehicleCard";
+import { API_V1_BASE } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
 
 export type VoiceLifecycleState =
@@ -10,9 +9,6 @@ export type VoiceLifecycleState =
   | "Connecting"
   | "Listening"
   | "Processing"
-  | "Searching vehicles"
-  | "Calculating"
-  | "Awaiting confirmation"
   | "Speaking"
   | "Interrupted"
   | "Error";
@@ -22,7 +18,6 @@ export interface ConversationTurn {
   sender: "user" | "assistant";
   text: string;
   timestamp: string;
-  vehicles?: Vehicle[];
   intent?: string;
   feedbackRating?: "positive" | "negative";
 }
@@ -37,14 +32,6 @@ interface AutomotiveAssistantProps {
   onClearConversation: () => void;
   externalPrompt: string | null;
   onClearExternalPrompt: () => void;
-  onSelectVehicleForDetails: (v: Vehicle) => void;
-  onSelectVehicleForEMI: (v: Vehicle) => void;
-  onSelectVehicleForTestDrive: (v: Vehicle) => void;
-  onToggleCompare: (v: Vehicle) => void;
-  onOpenCompare: () => void;
-  comparingVehicles: Vehicle[];
-  favourites: string[];
-  onToggleFavourite: (v: Vehicle) => void;
   onOpenVoiceSettings: () => void;
 }
 
@@ -74,16 +61,6 @@ interface SpeechRecognitionLike {
   stop: () => void;
   abort: () => void;
 }
-
-const SUGGESTED_QUERIES = [
-  "Find the right car for me.",
-  "Compare these two motorcycles.",
-  "Calculate my monthly EMI.",
-  "Arrange a test drive.",
-  "When should I service my vehicle?",
-  "Explain my warranty coverage.",
-  "Help me resolve a service complaint.",
-];
 
 function splitSentencesForSpeech(text: string, maxChars = 240): string[] {
   const cleaned = text.replace(/\s+/g, " ").trim();
@@ -115,14 +92,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   onClearConversation,
   externalPrompt,
   onClearExternalPrompt,
-  onSelectVehicleForDetails,
-  onSelectVehicleForEMI,
-  onSelectVehicleForTestDrive,
-  onToggleCompare,
-  onOpenCompare,
-  comparingVehicles,
-  favourites,
-  onToggleFavourite,
   onOpenVoiceSettings,
 }) => {
   const [inputText, setInputText] = useState("");
@@ -134,7 +103,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
 
-  const wsRef = useRef<WebSocket | null>(null);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -205,9 +173,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       abortControllerRef.current?.abort();
       stopPlayback();
       stopMicrophone();
-      if (wsRef.current) {
-        wsRef.current.close();
-      }
     };
   }, [stopPlayback, stopMicrophone]);
 
@@ -369,17 +334,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       });
 
-      const lower = trimmed.toLowerCase();
-      if (lower.includes("emi") || lower.includes("loan") || lower.includes("finance")) {
-        setVoiceState("Calculating");
-      } else if (lower.includes("test drive") || lower.includes("appointment")) {
-        setVoiceState("Awaiting confirmation");
-      } else if (lower.includes("suv") || lower.includes("car") || lower.includes("bike") || lower.includes("under") || lower.includes("compare")) {
-        setVoiceState("Searching vehicles");
-      } else {
-        setVoiceState("Processing");
-      }
-
+      setVoiceState("Processing");
       try {
         const linkedCustomerId =
           typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
@@ -410,7 +365,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           sender: "assistant",
           text: respText,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          vehicles: data.recommended_vehicles || [],
           intent: data.session_memory?.user_intent,
         });
 
@@ -504,19 +458,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         }
       }
 
-      // Open live WebSocket session if not already open for state synchronization
-      if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-        try {
-          const ws = new WebSocket(`${getWebSocketOrigin()}/api/v1/voice/stream/${sessionId}`);
-          wsRef.current = ws;
-          ws.onerror = () => {
-            wsRef.current = null;
-          };
-        } catch {
-          // Typed HTTP endpoint remains available
-        }
-      }
-
       const recognition = new SpeechRec();
       recognition.lang = language === "ml" ? "ml-IN" : "en-IN";
       recognition.interimResults = true;
@@ -595,9 +536,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     abortControllerRef.current?.abort();
     stopPlayback();
     stopMicrophone();
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "interrupt" }));
-    }
     setVoiceState("Interrupted");
     window.setTimeout(() => setVoiceState("Ready"), 300);
   };
@@ -647,9 +585,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     Connecting: "bg-amber-50 text-amber-700",
     Listening: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200",
     Processing: "bg-blue-50 text-blue-700",
-    "Searching vehicles": "bg-blue-50 text-blue-700",
-    Calculating: "bg-blue-50 text-blue-700",
-    "Awaiting confirmation": "bg-amber-50 text-amber-700",
     Speaking: "bg-emerald-50 text-emerald-700",
     Interrupted: "bg-slate-100 text-slate-600",
     Error: "bg-red-50 text-red-700",
@@ -703,7 +638,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {conversation.length > 0 && (
             <button
               type="button"
-              onClick={onClearConversation}
+              onClick={() => { handleInterruptOrStop(); onClearConversation(); }}
               className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
             >
               New Session
@@ -724,25 +659,17 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </div>
       )}
 
-      {/* Conversation Area / Suggested Automotive Queries */}
       <div className="mt-5 flex-1 space-y-5 overflow-y-auto pb-6">
         {conversation.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              Suggested Automotive Queries
-            </h2>
-            <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {SUGGESTED_QUERIES.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => void sendQuery(q)}
-                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-4 py-3 text-left text-xs font-medium text-slate-800 hover:border-indigo-300 hover:bg-indigo-50/50 transition"
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
+            <p className="text-lg font-medium text-slate-800">
+              {language === "ml"
+                ? "ഏത് തരം വാഹനമാണ് വേണ്ടത്, SUV, ഹാച്ച്ബാക്ക്, സെഡാൻ അതോ മറ്റേതെങ്കിലും?"
+                : "What kind of vehicle are you considering, an SUV, hatchback, sedan or something else?"}
+            </p>
+            <p className="mt-2 text-sm text-slate-500">
+              {language === "ml" ? "മൈക്ക് അമർത്തി സംസാരിക്കാം." : "Tap the microphone to talk, or type your answer below."}
+            </p>
           </div>
         ) : (
           <div className="space-y-4">
@@ -786,56 +713,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                   </div>
                 </div>
 
-                {/* Inline Dynamic Automotive Result Cards */}
-                {turn.sender === "assistant" && turn.vehicles && turn.vehicles.length > 0 && (
-                  <div className="mt-3 w-full">
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                      {turn.vehicles.map((v) => {
-                        const isSaved = favourites.includes(v.id);
-                        return (
-                          <div key={v.id} className="space-y-1.5">
-                            <VehicleCard
-                              vehicle={v}
-                              language={language}
-                              isComparing={comparingVehicles.some((c) => c.id === v.id)}
-                              onToggleCompare={onToggleCompare}
-                              onAction={(action, veh) => {
-                                if (action === "details") onSelectVehicleForDetails(veh);
-                                if (action === "finance") onSelectVehicleForEMI(veh);
-                                if (action === "test_drive") onSelectVehicleForTestDrive(veh);
-                              }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => onToggleFavourite(v)}
-                              className="w-full rounded-lg border border-slate-200 bg-white py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
-                            >
-                              {isSaved ? "Saved ✓" : "Save Vehicle"}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {turn.vehicles.length >= 2 && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            turn.vehicles?.slice(0, 2).forEach((v) => {
-                              if (!comparingVehicles.some((c) => c.id === v.id)) {
-                                onToggleCompare(v);
-                              }
-                            });
-                            onOpenCompare();
-                          }}
-                          className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
-                        >
-                          Open Side-by-Side Comparison
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             ))}
             <div ref={endRef} />
@@ -888,9 +765,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {voiceState === "Connecting" ||
           voiceState === "Listening" ||
           voiceState === "Processing" ||
-          voiceState === "Searching vehicles" ||
-          voiceState === "Calculating" ||
-          voiceState === "Awaiting confirmation" ||
           voiceState === "Speaking" ? (
             <button
               type="button"
@@ -913,7 +787,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
           <button
             type="submit"
-            disabled={!inputText.trim() || voiceState === "Processing" || voiceState === "Searching vehicles"}
+            disabled={!inputText.trim() || voiceState === "Processing"}
             className="inline-flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             <span>Send</span>
@@ -923,7 +797,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
           <span>
-            Grounded in verified catalog records • Saved vehicles: {favourites.length}
+            {language === "ml" ? "ഒരു സമയം ഒരു ചോദ്യം" : "We’ll work through your preferences one question at a time."}
           </span>
           <button
             type="button"

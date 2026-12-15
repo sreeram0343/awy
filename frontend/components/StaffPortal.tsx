@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { API_V1_BASE } from "../lib/api";
 import { AwyLogoMark, ShieldIcon } from "./AwyIcons";
-import { Vehicle } from "./VehicleCard";
+import type { Vehicle } from "../lib/vehicle";
 import { VehicleAdminModal } from "./VehicleAdminModal";
 import { AnalyticsView } from "./AnalyticsView";
 

@@ -37,9 +37,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   const quickActions = [
     {
-      label: "Find automatic cars under ₹15 lakh",
-      desc: "Vehicle Discovery • Budget & safety filtered",
-      prompt: "Find automatic cars under ₹15 lakh.",
+      label: "Plan an automatic car purchase",
+      desc: "Discuss preferences and budget",
+      prompt: "I want an automatic car.",
       icon: CarIcon,
     },
     {
@@ -55,9 +55,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       icon: DocumentIcon,
     },
     {
-      label: "Find suitable electric vehicles",
+      label: "Discuss electric vehicles",
       desc: "EV range, charging, and pricing",
-      prompt: "Find suitable electric vehicles.",
+      prompt: "I want an electric vehicle.",
       icon: CarIcon,
     },
     {

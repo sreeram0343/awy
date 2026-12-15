@@ -9,26 +9,20 @@ test("a customer can price a Swift and request a test drive visible to dealershi
   const date = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
   const slot = "11:30 AM";
 
-  await page.goto("/");
-  await page.getByRole("banner").getByRole("link", { name: "Explore Vehicles" }).click();
-
-  async function findSwift() {
-    const loaded = page.waitForResponse(response => {
-      const url = new URL(response.url());
-      return url.pathname === "/api/v1/vehicles" && url.searchParams.get("query") === "Swift";
-    });
-    await page.getByPlaceholder(/Search by make/).fill("Swift");
+  async function chooseSwift() {
+    const loaded = page.waitForResponse("**/api/v1/vehicles");
+    await page.goto("/assistant?tab=compare");
     const response = await loaded;
     expect(response.ok()).toBeTruthy();
     const { data } = await response.json();
-    expect(data).toHaveLength(1);
-    expect(data[0].model).toBe("Swift");
-    await expect(page.getByRole("heading", { name: "Swift", exact: true })).toBeVisible();
-    return data[0];
+    const swift = data.find((vehicle: { model: string }) => vehicle.model === "Swift");
+    expect(swift).toBeDefined();
+    await page.getByLabel("First vehicle").selectOption(swift.id);
+    return swift;
   }
 
-  const vehicle = await findSwift();
-  await page.getByRole("button", { name: "View Specs" }).click();
+  const vehicle = await chooseSwift();
+  await page.getByRole("button", { name: "Details", exact: true }).click();
   const [price, emi] = await Promise.all([
     page.waitForResponse("**/calculate/on-road-price"),
     page.waitForResponse("**/calculate/emi"),
@@ -45,8 +39,7 @@ test("a customer can price a Swift and request a test drive visible to dealershi
   await expect(page.getByText(/Estimated On-Road Price \(KL\)/).locator("..")).toContainText(`₹${onRoad.toLocaleString("en-IN")}`);
   await expect(page.getByText("Monthly Installment", { exact: true }).locator("..")).toContainText(`₹${monthly.toLocaleString("en-IN")}`);
 
-  await page.goto("/assistant?tab=vehicles");
-  await findSwift();
+  await chooseSwift();
   await page.getByRole("button", { name: "Test Drive", exact: true }).click();
   await page.getByPlaceholder("Enter your full name").fill(customer);
   await page.getByPlaceholder("+91 98470 00000").fill("9000000000");
@@ -68,7 +61,7 @@ test("a customer can price a Swift and request a test drive visible to dealershi
 
   const staff = await browser.newPage();
   try {
-    await staff.goto("http://127.0.0.1:3000/staff");
+    await staff.goto(new URL("/staff", page.url()).href);
     await expect(staff.getByRole("button", { name: "Appointments", exact: true })).toHaveCount(0);
     await staff.getByPlaceholder("Enter staff bearer token").fill(credential);
     await staff.getByRole("button", { name: "Sign In to Staff Portal" }).click();

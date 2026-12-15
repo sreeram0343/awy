@@ -1,9 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("all nine customer views open", async ({ page }) => {
+test("all customer views open", async ({ page }) => {
   const views = {
     assistant: /How can AWY help/,
-    vehicles: /Verified Vehicle Catalog/,
     compare: /No Vehicles Selected for Comparison/,
     finance: /Deterministic Reducing-Balance EMI Planner/,
     test_drives: /Test Drive Requests/,
@@ -18,15 +17,15 @@ test("all nine customer views open", async ({ page }) => {
   }
 });
 
-test("a catalog outage offers a retry and recovers live inventory", async ({ page }) => {
-  const catalog = "**/api/v1/vehicles*";
-  await page.route(catalog, route => route.fulfill({ status: 503 }));
+test("legacy vehicle links start a conversation without loading inventory", async ({ page }) => {
+  const inventory: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/v1/vehicles")) inventory.push(request.url());
+  });
   await page.goto("/assistant?tab=vehicles");
-  await expect(page.getByText("The vehicle catalog is unavailable.", { exact: false })).toBeVisible();
+  await expect(page.getByText(/What kind of vehicle/)).toBeVisible();
   await expect(page.getByRole("button", { name: "View Specs" })).toHaveCount(0);
-  await page.unroute(catalog);
-  await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByRole("heading", { name: "Swift", exact: true })).toBeVisible();
+  expect(inventory).toEqual([]);
 });
 
 test("all twelve staff views open for the dealership manager", async ({ page }) => {

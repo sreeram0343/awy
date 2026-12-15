@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { API_V1_BASE } from "../lib/api";
-import { Vehicle } from "./VehicleCard";
+import type { Vehicle } from "../lib/vehicle";
 
 interface CustomerTestDrivesViewProps {
   vehicles: Vehicle[];

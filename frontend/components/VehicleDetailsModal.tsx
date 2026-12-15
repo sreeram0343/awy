@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { Vehicle } from "./VehicleCard";
+import type { Vehicle } from "../lib/vehicle";
 import { HeartIcon, CompareIcon, CheckIcon, VoiceIcon } from "./AwyIcons";
 
 interface VehicleDetailsModalProps {
@@ -224,7 +224,7 @@ export const VehicleDetailsModal: React.FC<VehicleDetailsModalProps> = ({
                     onClick={() => onOpenEMI && onOpenEMI(vehicle)}
                     className="rounded-xl border border-slate-200 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
                   >
-                    Calculate EMI
+                    {language === "ml" ? "EMI കണക്കാക്കുക" : "Calculate EMI"}
                   </button>
                   <button
                     onClick={() => onAskAI && onAskAI(`Tell me all about ${vehicle.make} ${vehicle.model} specifications, safety ratings, and how it compares to rivals.`)}

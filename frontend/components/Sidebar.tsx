@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AwyLogo,
   VoiceIcon,
-  CarIcon,
   CompareIcon,
   DocumentIcon,
   ClockIcon,
@@ -18,7 +17,6 @@ import {
 
 export type NavTab =
   | "assistant"
-  | "vehicles"
   | "compare"
   | "finance"
   | "test_drives"
@@ -47,7 +45,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const mainNavItems = [
     { id: "assistant" as NavTab, label: "AI Assistant", icon: VoiceIcon },
-    { id: "vehicles" as NavTab, label: "Explore Vehicles", icon: CarIcon },
     { id: "compare" as NavTab, label: "Compare", icon: CompareIcon, badge: compareCount || undefined },
     { id: "finance" as NavTab, label: "Finance & EMI", icon: DocumentIcon },
     { id: "test_drives" as NavTab, label: "Test Drives", icon: CheckIcon },

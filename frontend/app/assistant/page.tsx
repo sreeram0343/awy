@@ -6,14 +6,13 @@ import { API_V1_BASE } from "../../lib/api";
 import { Sidebar, NavTab } from "../../components/Sidebar";
 import { TopHeader } from "../../components/TopHeader";
 import { AutomotiveAssistant, ConversationTurn } from "../../components/AutomotiveAssistant";
-import { VehicleCatalogView } from "../../components/VehicleCatalogView";
 import { VehicleComparisonView } from "../../components/VehicleComparisonView";
 import { FinanceCalculator } from "../../components/FinanceCalculator";
 import { CustomerTestDrivesView } from "../../components/CustomerTestDrivesView";
 import { CustomerPrivacyView } from "../../components/CustomerPrivacyView";
 import { MyVehiclesView } from "../../components/MyVehiclesView";
 import { OwnershipSupportView } from "../../components/OwnershipSupportView";
-import { Vehicle } from "../../components/VehicleCard";
+import type { Vehicle } from "../../lib/vehicle";
 import { VehicleDetailsModal } from "../../components/VehicleDetailsModal";
 import { TestDriveModal } from "../../components/TestDriveModal";
 import { CommandPalette } from "../../components/CommandPalette";
@@ -22,7 +21,6 @@ import { HelpModal } from "../../components/HelpModal";
 
 const VALID_TABS: NavTab[] = [
   "assistant",
-  "vehicles",
   "compare",
   "finance",
   "test_drives",
@@ -64,6 +62,7 @@ function AssistantWorkspace() {
   const [helpOpen, setHelpOpen] = useState(false);
 
   useEffect(() => {
+    if (activeTab !== "compare" && activeTab !== "test_drives") return;
     let active = true;
     const loadVehicles = async () => {
       try {
@@ -86,7 +85,7 @@ function AssistantWorkspace() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeTab]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -96,6 +95,8 @@ function AssistantWorkspace() {
           const parsed = JSON.parse(rawSaved);
           if (Array.isArray(parsed)) setSavedIds(parsed);
         }
+        const previousSession = window.sessionStorage.getItem("awy_session");
+        if (previousSession) setSessionId(previousSession);
         const rawHistory = window.localStorage.getItem("awy_customer_conversation");
         if (rawHistory) {
           const parsedHist = JSON.parse(rawHistory);
@@ -154,6 +155,11 @@ function AssistantWorkspace() {
   }, []);
 
   const handleAppendTurn = useCallback((turn: ConversationTurn) => {
+    try {
+      window.sessionStorage.setItem("awy_session", sessionId);
+    } catch {
+      // Keep in-memory turns available when storage is blocked.
+    }
     setConversation((prev) => {
       const next = [...prev, turn];
       try {
@@ -163,7 +169,7 @@ function AssistantWorkspace() {
       }
       return next;
     });
-  }, []);
+  }, [sessionId]);
 
   const handleRateTurn = useCallback((turnId: string, rating: "positive" | "negative") => {
     setConversation((prev) => {
@@ -212,7 +218,7 @@ function AssistantWorkspace() {
           setLanguage={setLanguage}
         />
 
-        {catalogError && (
+        {catalogError && (activeTab === "compare" || activeTab === "test_drives") && (
           <div className="border-b border-amber-200 bg-amber-50 px-6 py-2 text-xs text-amber-800">
             {catalogError}
           </div>
@@ -231,35 +237,7 @@ function AssistantWorkspace() {
                 onClearConversation={handleClearConversation}
                 externalPrompt={externalPrompt}
                 onClearExternalPrompt={() => setExternalPrompt(null)}
-                onSelectVehicleForDetails={(v) => setDetailsVehicle(v)}
-                onSelectVehicleForEMI={(v) => {
-                  setFinanceVehicle(v);
-                  setActiveTab("finance");
-                }}
-                onSelectVehicleForTestDrive={(v) => setTestDriveVehicle(v)}
-                onToggleCompare={handleToggleCompare}
-                onOpenCompare={() => setActiveTab("compare")}
-                comparingVehicles={comparingVehicles}
-                favourites={savedIds}
-                onToggleFavourite={handleToggleFavourite}
                 onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
-              />
-            )}
-
-            {activeTab === "vehicles" && (
-              <VehicleCatalogView
-                language={language}
-                onSelectVehicleForDetails={(v) => setDetailsVehicle(v)}
-                onSelectVehicleForEMI={(v) => {
-                  setFinanceVehicle(v);
-                  setActiveTab("finance");
-                }}
-                onSelectVehicleForTestDrive={(v) => setTestDriveVehicle(v)}
-                onOpenCompareView={() => setActiveTab("compare")}
-                comparingVehicles={comparingVehicles}
-                onToggleCompare={handleToggleCompare}
-                favourites={savedIds}
-                onToggleFavourite={handleToggleFavourite}
               />
             )}
 
@@ -273,10 +251,6 @@ function AssistantWorkspace() {
                 onAddVehicle={handleToggleCompare}
                 language={language}
                 onOpenTestDrive={(v) => setTestDriveVehicle(v)}
-                onOpenEMI={(v) => {
-                  setFinanceVehicle(v);
-                  setActiveTab("finance");
-                }}
                 onAskAI={handleAskAI}
                 onOpenDetails={(v) => setDetailsVehicle(v)}
               />
@@ -353,12 +327,6 @@ function AssistantWorkspace() {
                           <span>{Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleString()}</span>
                         </div>
                         <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
-                        {turn.vehicles && turn.vehicles.length > 0 && (
-                          <p className="mt-2 text-xs text-slate-500">
-                            Referenced vehicles:{" "}
-                            {turn.vehicles.map((v) => `${v.make} ${v.model}`).join(", ")}
-                          </p>
-                        )}
                       </div>
                     ))}
                   </div>

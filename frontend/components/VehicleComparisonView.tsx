@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import Image from "next/image";
-import { Vehicle } from "./VehicleCard";
-import { CompareIcon, CheckIcon, VoiceIcon } from "./AwyIcons";
+import type { Vehicle } from "../lib/vehicle";
+import { CompareIcon, VoiceIcon } from "./AwyIcons";
 
 interface VehicleComparisonViewProps {
   vehicles: Vehicle[];
@@ -12,7 +11,6 @@ interface VehicleComparisonViewProps {
   onAddVehicle: (vehicle: Vehicle) => void;
   language: "en" | "ml";
   onOpenTestDrive?: (vehicle: Vehicle) => void;
-  onOpenEMI?: (vehicle: Vehicle) => void;
   onAskAI?: (prompt: string) => void;
   onOpenDetails?: (vehicle: Vehicle) => void;
 }
@@ -24,7 +22,6 @@ export const VehicleComparisonView: React.FC<VehicleComparisonViewProps> = ({
   onAddVehicle,
   language,
   onOpenTestDrive,
-  onOpenEMI,
   onAskAI,
   onOpenDetails,
 }) => {
@@ -66,25 +63,17 @@ export const VehicleComparisonView: React.FC<VehicleComparisonViewProps> = ({
         </div>
         <h2 className="mt-4 text-lg font-bold text-slate-900">No Vehicles Selected for Comparison</h2>
         <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
-          Add 2 or 3 vehicles from the Vehicle Catalog to compare their verified technical specifications, mileage, pricing, and safety ratings side by side.
+          Choose two or three vehicles to compare their verified technical specifications, mileage, pricing, and safety ratings side by side.
         </p>
         {allVehicles.length > 0 && (
-          <div className="mt-6 flex justify-center space-x-2">
-            <button
-              onClick={() => onAddVehicle(allVehicles[0])}
-              className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
-            >
-              Add {allVehicles[0].make} {allVehicles[0].model}
-            </button>
-            {allVehicles[1] && (
-              <button
-                onClick={() => onAddVehicle(allVehicles[1])}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Add {allVehicles[1].make} {allVehicles[1].model}
-              </button>
-            )}
-          </div>
+          <select aria-label="First vehicle" className="mt-6 rounded-xl border p-3" defaultValue=""
+            onChange={event => {
+              const vehicle = allVehicles.find(v => v.id === event.target.value);
+              if (vehicle) onAddVehicle(vehicle);
+            }}>
+            <option value="" disabled>{language === "ml" ? "വാഹനം തിരഞ്ഞെടുക്കുക" : "Choose a vehicle"}</option>
+            {allVehicles.map(v => <option key={v.id} value={v.id}>{v.make} {v.model} {v.variant}</option>)}
+          </select>
         )}
       </div>
     );
@@ -158,7 +147,7 @@ export const VehicleComparisonView: React.FC<VehicleComparisonViewProps> = ({
             </div>
 
             {vehicles.map((v) => (
-              <div key={v.id} className="relative flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs">
+              <div key={v.id} className="relative flex flex-col justify-between px-2 py-4">
                 <button
                   onClick={() => onRemoveVehicle(v.id)}
                   className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-slate-400 hover:bg-red-50 hover:text-red-600 text-xs"
@@ -166,15 +155,6 @@ export const VehicleComparisonView: React.FC<VehicleComparisonViewProps> = ({
                 >
                   ✕
                 </button>
-
-                <div className="relative h-28 w-full overflow-hidden rounded-xl bg-slate-50 mb-3">
-                  <Image
-                    src={v.image_url || "/vehicles/tata_nexon.jpg"}
-                    alt={v.model}
-                    fill
-                    className="object-cover"
-                  />
-                </div>
 
                 <div>
                   <span className="text-[10px] font-bold text-blue-600 uppercase">{v.make}</span>

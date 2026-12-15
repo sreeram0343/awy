@@ -6,7 +6,7 @@ export default function HomePage() {
     {
       title: "Vehicle Discovery",
       description:
-        "Search cars and motorcycles by budget, fuel type, safety rating, range, or city/highway usage using grounded dealership catalog retrieval.",
+        "Talk through your daily travel, preferences and budget with AWY, one question at a time.",
       icon: CarIcon,
     },
     {
@@ -84,10 +84,10 @@ export default function HomePage() {
 
           <div className="flex items-center gap-2.5">
             <Link
-              href="/assistant?tab=vehicles"
+              href="/assistant?tab=finance"
               className="hidden rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 sm:inline-flex"
             >
-              Explore Vehicles
+              Plan My Budget
             </Link>
             <Link
               href="/staff"
@@ -134,11 +134,11 @@ export default function HomePage() {
                 Talk to AWY
               </Link>
               <Link
-                href="/assistant?tab=vehicles"
+                href="/assistant?tab=finance"
                 className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
               >
                 <CarIcon className="h-4 w-4" />
-                Explore Vehicles
+                Plan My Budget
               </Link>
               <Link
                 href="/staff"
@@ -241,9 +241,8 @@ export default function HomePage() {
                 Natural conversation grounded in real dealership data
               </h2>
               <p className="mt-3 text-sm leading-relaxed text-slate-600">
-                AWY pairs low-latency voice interaction with hybrid sparse + dense catalog retrieval
-                and deterministic backend financial math. Every vehicle specification, price, and
-                EMI breakdown comes from structured catalog and pricing engines—not guesswork.
+                Tell AWY how you travel and what you can comfortably spend. It remembers your answers,
+                works through payment options and checks estimated instalments against your monthly limit.
               </p>
               <div className="mt-6 flex flex-wrap gap-3">
                 <Link
@@ -267,7 +266,7 @@ export default function HomePage() {
                   &ldquo;Find safe automatic SUVs under ₹15 lakh.&rdquo;
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  Filters grounded catalog inventory by transmission, safety rating, and budget.
+                  AWY remembers your budget and asks about your driving needs.
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -358,8 +357,8 @@ export default function HomePage() {
             <Link href="/assistant" className="hover:text-slate-800">
               Customer Assistant
             </Link>
-            <Link href="/assistant?tab=vehicles" className="hover:text-slate-800">
-              Explore Vehicles
+            <Link href="/assistant?tab=finance" className="hover:text-slate-800">
+              Plan My Budget
             </Link>
             <Link href="/staff" className="hover:text-slate-800">
               Dealership Staff

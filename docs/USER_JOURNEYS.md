@@ -3,12 +3,12 @@
 ## Journey 1: Buyer Discovery to Post-Purchase Ownership & Resolution (`/assistant`)
 
 1. **Public Entry (`/`)**
-   - Buyer opens `/` (*"With you, beyond the purchase."*) and launches **Talk to AWY** (`/assistant`) or **Explore Vehicles** (`/assistant?tab=vehicles`).
+   - Choose **Talk to AWY** to begin a voice or text conversation. Legacy vehicle links open the same assistant.
 
-2. **Advocacy Discovery, Comparison & Finance (`AI Assistant`, `Explore Vehicles`, `Compare`, `Finance & EMI`)**
-   - Buyer asks e.g. *"I need an automatic family car under ₹15 lakh. I drive around 50 kilometres every day."* (or in Malayalam).
-   - LangGraph `supervisor` routes through `vehicle_discovery` + daily-commute advocacy analysis + `verification_handoff`, returning catalog-verified vehicles with pros, limitations, and monthly running-cost trade-offs.
-   - Buyer compares shortlisted cars/motorcycles side by side and runs deterministic on-road + EMI calculations on `Finance & EMI`.
+2. **Purchase planning**
+   - AWY asks about body style, on-road budget, fuel, transmission, usage and payment preference. It remembers answers across turns and skips details already supplied.
+   - Full payment skips financing. For EMI, AWY asks for a down payment, monthly comfort limit and tenure. The estimate uses the budget less the down payment and assumes 9.5% annually unless a rate is supplied.
+   - Ask for specific model details or say “show matching vehicles” to check dealership records. Live web search is unavailable. The Compare and Test Drives views load vehicle options when opened.
 
 3. **Consented Test Drive Request (`Test Drives`)**
    - Buyer checks showroom availability and submits `POST /api/v1/leads/appointments/request` with explicit consent; request awaits dealership manager confirmation.

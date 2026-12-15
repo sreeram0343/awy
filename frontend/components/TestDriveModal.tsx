@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Vehicle } from "./VehicleCard";
+import type { Vehicle } from "../lib/vehicle";
 import { CheckIcon } from "./AwyIcons";
 import { API_V1_BASE } from "../lib/api";
 
