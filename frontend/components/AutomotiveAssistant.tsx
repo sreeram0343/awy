@@ -394,11 +394,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         });
       }
     },
-<<<<<<< HEAD
     [language, onAppendTurn, playAudioIfAvailable, sessionId, stopPlayback, webSearchEnabled]
-=======
-    [language, onAppendTurn, sessionId, stopPlayback]
->>>>>>> 0e2e8fd9976339febc44d76fc287afd750734b12
   );
 
   useEffect(() => {
