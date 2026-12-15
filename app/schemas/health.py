@@ -22,17 +22,8 @@ class DatabaseHealth(BaseModel):
     latency_ms: float
     error: Optional[str] = None
 
-class QdrantHealth(BaseModel):
-    status: str
-    host: str
-    port: int
-    collection_exists: bool
-    collections: Optional[list[str]] = None
-    error: Optional[str] = None
-
 class SystemHealthData(BaseModel):
     app_name: str
     environment: str
     database: DatabaseHealth
-    qdrant: QdrantHealth
     overall_status: str

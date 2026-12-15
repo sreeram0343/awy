@@ -9,7 +9,6 @@ class AWYGraphState(TypedDict, total=False):
     user_input: str
     current_intent: str
     customer_requirements: Dict[str, Any]
-    selected_vehicles: List[Dict[str, Any]]
     budget: Optional[float]
     retrieved_evidence: List[Dict[str, Any]]
     tool_results: List[Dict[str, Any]]

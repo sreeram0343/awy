@@ -1,5 +1,4 @@
 from datetime import date
-from uuid import UUID
 from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -19,7 +18,7 @@ class AppointmentCreate(BaseModel):
     customer_name: str = Field(min_length=2, max_length=100)
     customer_phone: str = Field(min_length=10, max_length=15)
     customer_email: Optional[str] = None
-    vehicle_model: str
+    vehicle_model: str = Field(min_length=1, max_length=120, pattern=r"\S")
     dealership_location: str = "Apex Motors Kochi Central"
     dealership_id: str = "apex-kerala-01"
     preferred_date: str
@@ -27,7 +26,6 @@ class AppointmentCreate(BaseModel):
     notes: Optional[str] = None
     consent_given: bool = Field(False, strict=True)
     lead_contact: bool = Field(False, strict=True)
-    variant_id: Optional[UUID] = None
 
 
 class AppointmentStatusUpdate(BaseModel):
@@ -163,8 +161,6 @@ async def request_appointment_customer(
         raise HTTPException(422, "Invalid appointment date") from None
     if requested < date.today() or requested.isoformat() != apt.preferred_date:
         raise HTTPException(422, "Choose today or a future date")
-    if apt.lead_contact and not apt.variant_id:
-        raise HTTPException(422, "Please choose a catalog variant")
     created = await crm_service.create_appointment(
         db=db,
         dealership_id=apt.dealership_id,
@@ -177,7 +173,6 @@ async def request_appointment_customer(
         preferred_time_slot=apt.preferred_time_slot,
         notes=apt.notes,
         actor_id="web-customer",
-        variant_id=apt.variant_id,
         lead_contact=apt.lead_contact,
         actor_type="customer",
         idempotency_key=x_idempotency_key,

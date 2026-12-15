@@ -186,3 +186,22 @@ def respond(req: dict, ml: bool = False) -> str:
            if gap > 0 else "That fits your monthly limit. Leave room for running costs.")
     return (f"At your {profile or 'vehicle'} budget of ₹{price:,.0f}, you'd borrow ₹{principal:,.0f}. "
             f"Assuming {rate:g}% annually for {months} months, estimated EMI is ₹{emi:,.2f}. {fit} {advice}")
+
+
+def is_fact_question(text: str) -> bool:
+    """Limit background grounding to factual automotive questions, never preference turns."""
+    t = text.lower()
+    if re.search(r"@|\d[\d -]{8,}|\b(emi|down payment|my budget|phone|email)\b", t):
+        return False
+    if re.search(r"\b(show|list|find|recommend|shortlist)\b", t):
+        return False
+    topic = re.search(
+        r"\b(mileage|airbags?|boot space|ncap|ev range|charging time|road tax|ex[- ]showroom|"
+        r"fuel prices?|petrol prices?|diesel prices?|car prices?|vehicle specs?)\b|മൈലേജ്", t
+    )
+    pricing = re.search(r"\b(price|cost|specs?)\b|വില", t) and re.search(
+        r"\b(car|suv|bike|sedan|hatchback|scooter|motorcycle|vehicle|ev|hybrid|diesel|petrol)\b|കാർ|ബൈക്ക്", t
+    )
+    return bool((topic or pricing) and re.search(
+        r"^(what|how|does|is |are |can you|check|search|look up)|\b(latest|current)\b|എത്ര", t
+    ))

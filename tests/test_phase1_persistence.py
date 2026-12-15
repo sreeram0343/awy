@@ -17,7 +17,6 @@ async def test_leads_and_appointments_survive_new_session_and_prevent_double_boo
     - Records survive independent session/app cycles (SQLite file simulates restart).
     - Concurrent booking attempts for the same vehicle/slot/date cannot reserve twice.
     - Explicit appointment state transitions are enforced.
-    - Manager auth is required for vehicle catalog writes.
     """
     db_path = tmp_path / "restart_persist.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_path}", echo=False)
@@ -37,29 +36,8 @@ async def test_leads_and_appointments_survive_new_session_and_prevent_double_boo
             dealer_b_mgr = await issue_credential(setup_db, "mgr-b", "dealer-b", "manager")
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            # 1. Vehicle write requires manager credential
-            unauth_create = await ac.post("/api/v1/vehicles", json={"make": "Tata", "model": "Safari"})
-            assert unauth_create.status_code == 401
-
-            created_veh = await ac.post(
-                "/api/v1/vehicles",
-                headers={"Authorization": f"Bearer {dealer_a_mgr}"},
-                json={
-                    "make": "Tata",
-                    "model": "Harrier",
-                    "variant": "Fearless Dark",
-                    "fuel_type": "Diesel",
-                    "transmission": "6-Speed AT",
-                    "ex_showroom_price": 2449000,
-                    "ncap_rating": 5,
-                },
-            )
-            assert created_veh.status_code == 200
-            harrier_id = created_veh.json()["data"]["id"]
-
-            # 2. Dispatch lead linked to real variant + idempotency key
             lead_payload = {
-                "variant_id": harrier_id,
+                "vehicle_name": "Tata Harrier Fearless Dark",
                 "user_name": "Kiran Nair",
                 "user_email": "kiran@example.org",
                 "user_phone": "9847011223",

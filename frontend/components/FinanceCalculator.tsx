@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useState, useId, useEffect } from "react";
-import type { Vehicle } from "../lib/vehicle";
 import { API_V1_BASE } from "../lib/api";
 
 interface FinanceCalculatorProps {
-  selectedVehicle: Vehicle | null;
   language: "en" | "ml";
   onLeadCreated?: () => void;
 }
@@ -26,16 +24,11 @@ interface EMIResult {
 }
 
 export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
-  selectedVehicle,
   language,
   onLeadCreated,
 }) => {
-  const [exShowroomPrice, setExShowroomPrice] = useState<number>(
-    selectedVehicle?.ex_showroom_price || 1349000
-  );
-  const [vehicleName, setVehicleName] = useState<string>(
-    selectedVehicle ? `${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.variant}` : "Tata Nexon Fearless Plus S"
-  );
+  const [exShowroomPrice, setExShowroomPrice] = useState(1000000);
+  const [vehicleName, setVehicleName] = useState("");
   const [stateCode, setStateCode] = useState<string>("KL");
   const [downPaymentPercent, setDownPaymentPercent] = useState<number>(20);
   const [tenureMonths, setTenureMonths] = useState<number>(60);
@@ -61,38 +54,20 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const emailInputId = useId();
   const consentCheckboxId = useId();
 
-  // Sync when selectedVehicle changes
-  const [previousSelection, setPreviousSelection] = useState(selectedVehicle);
-  if (selectedVehicle !== previousSelection) {
-    setPreviousSelection(selectedVehicle);
-    if (selectedVehicle) {
-      setExShowroomPrice(selectedVehicle.ex_showroom_price);
-      setVehicleName(`${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.variant}`);
-    }
-  }
-
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setCalcLoading(true);
       setCalcError(null);
       try {
-        const category = selectedVehicle?.category === "2W" ? "2W" : "4W";
-        const fuel =
-          selectedVehicle?.fuel_type === "Electric"
-            ? "EV"
-            : selectedVehicle?.fuel_type || "Petrol";
-
         const onRoadRes = await fetch(`${API_V1_BASE}/calculate/on-road-price`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
             state_code: stateCode,
-            category,
-            fuel_type: fuel,
+            category: "4W", fuel_type: "Petrol",
             ex_showroom_price: exShowroomPrice,
-            engine_capacity_cc: selectedVehicle?.engine_capacity_cc || null,
           }),
         });
         if (!onRoadRes.ok) {
@@ -139,7 +114,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [exShowroomPrice, stateCode, downPaymentPercent, tenureMonths, interestRateAnnual, selectedVehicle]);
+  }, [exShowroomPrice, stateCode, downPaymentPercent, tenureMonths, interestRateAnnual]);
 
   const onRoadPrice = onRoadData?.total_on_road_price ?? exShowroomPrice;
   const rtoTax = onRoadData?.rto_tax_amount ?? 0;
@@ -168,7 +143,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          variant_id: selectedVehicle?.id || "a1111111-1111-4111-a111-111111111111",
+          vehicle_name: vehicleName.trim() || null,
           user_name: customerName,
           user_email: customerEmail || "customer@example.com",
           user_phone: customerPhone,
@@ -220,13 +195,13 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
         <div className="lg:col-span-7 space-y-6">
           <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs space-y-5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-              {language === "ml" ? "വാഹനവും വിലയും" : "Vehicle & State Configuration"}
+              {language === "ml" ? "വാഹനവും വിലയും" : "Petrol car price & state"}
             </h2>
 
             {/* Selected Vehicle Name Indicator */}
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">
-                {language === "ml" ? "തിരഞ്ഞെടുത്ത വാഹനം" : "Vehicle Model"}
+                {language === "ml" ? "തിരഞ്ഞെടുത്ത വാഹനം" : "Vehicle model (optional)"}
               </label>
               <input
                 type="text"

@@ -3,7 +3,6 @@ import { expect, test } from "@playwright/test";
 test("all customer views open", async ({ page }) => {
   const views = {
     assistant: /How can AWY help/,
-    compare: /No Vehicles Selected for Comparison/,
     finance: /Deterministic Reducing-Balance EMI Planner/,
     test_drives: /Test Drive Requests/,
     my_vehicles: /^My Vehicles$/,
@@ -22,13 +21,17 @@ test("legacy vehicle links start a conversation without loading inventory", asyn
   page.on("request", request => {
     if (request.url().includes("/api/v1/vehicles")) inventory.push(request.url());
   });
-  await page.goto("/assistant?tab=vehicles");
+  for (const tab of ["vehicles", "catalogue", "catalog", "compare", "verified-catalogue"]) {
+    await page.goto("/assistant?tab=" + tab);
+    await expect(page.getByLabel("Speak to AWY")).toBeVisible();
+    await expect(page.getByText(/catalogue?|explore vehicles|verified inventory/i)).toHaveCount(0);
+  }
   await expect(page.getByText(/What kind of vehicle/)).toBeVisible();
   await expect(page.getByRole("button", { name: "View Specs" })).toHaveCount(0);
   expect(inventory).toEqual([]);
 });
 
-test("all twelve staff views open for the dealership manager", async ({ page }) => {
+test("all staff views open for the dealership manager", async ({ page }) => {
   const token = process.env.AWY_E2E_STAFF_TOKEN;
   if (!token) throw new Error("Issue the test dealership manager credential");
   await page.goto("/staff");
@@ -38,7 +41,6 @@ test("all twelve staff views open for the dealership manager", async ({ page }) 
     Overview: /Appointments Awaiting Confirmation/,
     Customers: /Verified Customers/,
     Leads: /Leads Pipeline/,
-    Inventory: /Vehicle Inventory/,
     Appointments: /Test Drive Appointments/,
     "Service Requests": /Workshop Service Requests/,
     "Customer Complaints": /Customer Complaints & Escalations/,

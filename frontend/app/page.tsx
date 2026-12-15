@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AwyLogoMark, VoiceIcon, CarIcon, CompareIcon, CheckIcon, ShieldIcon } from "../components/AwyIcons";
+import { AwyLogoMark, VoiceIcon, CarIcon, CheckIcon, ShieldIcon } from "../components/AwyIcons";
 
 export default function HomePage() {
   const workflows = [
@@ -8,12 +8,6 @@ export default function HomePage() {
       description:
         "Talk through your daily travel, preferences and budget with AWY, one question at a time.",
       icon: CarIcon,
-    },
-    {
-      title: "Verified Comparisons",
-      description:
-        "Compare specifications side by side—ex-showroom price, Global NCAP ratings, powertrain efficiency, ground clearance, and boot space.",
-      icon: CompareIcon,
     },
     {
       title: "On-Road Price & EMI",
@@ -41,9 +35,9 @@ export default function HomePage() {
         "Customer test drive submissions start in pending/requested state so sales advisors confirm real showroom availability.",
     },
     {
-      title: "Catalog & Operations Workspace",
+      title: "Dealership Operations",
       detail:
-        "Authenticated dealership staff manage inventory, lead stages, follow-up queues, evaluation benchmarks, and prompt governance.",
+        "Authenticated dealership staff manage lead stages, follow-up queues, evaluation benchmarks, and prompt governance.",
     },
   ];
 
@@ -120,7 +114,7 @@ export default function HomePage() {
 
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600 sm:text-lg">
               AWY (Agent With You) advocates for buyers and owners across the full automotive
-              lifecycle: personalized vehicle discovery, verified comparisons, state-wise EMI
+              lifecycle: personalized vehicle discovery, state-wise EMI
               planning, test drives, scheduled maintenance guidance, warranty clarity, and
               dealership resolution.
             </p>
@@ -174,7 +168,7 @@ export default function HomePage() {
                   <div>
                     <p className="font-semibold text-slate-900">Review grounded recommendations</p>
                     <p className="text-xs text-slate-500">
-                      Compare shortlisted vehicles side by side and inspect transparent road tax and
+                      Plan your budget with road tax and
                       EMI schedules.
                     </p>
                   </div>
@@ -299,7 +293,7 @@ export default function HomePage() {
                 For Dealerships
               </p>
               <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-                Separate staff portal for inventory, leads, and showroom bookings
+                Separate staff portal for leads, and showroom bookings
               </h2>
             </div>
             <Link

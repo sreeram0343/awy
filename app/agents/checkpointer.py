@@ -24,21 +24,10 @@ class SQLCheckpointStore:
         persisted = {
             "current_intent": state.get("current_intent"),
             "customer_requirements": state.get("customer_requirements") or {},
-            "selected_vehicles": state.get("selected_vehicles") or [],
             "budget": state.get("budget"),
             "active_agent": state.get("active_agent"),
             "execution_status": state.get("execution_status"),
             "pending_approvals": state.get("pending_approvals") or [],
-            "last_referenced_vehicle_id": (
-                state["selected_vehicles"][0]["id"]
-                if state.get("selected_vehicles")
-                else None
-            ),
-            "last_referenced_vehicle_name": (
-                f"{state['selected_vehicles'][0]['make']} {state['selected_vehicles'][0]['model']}"
-                if state.get("selected_vehicles")
-                else None
-            ),
         }
         parsed_customer = uuid.UUID(customer_id) if customer_id else None
         await memory_service.save_checkpoint_state(

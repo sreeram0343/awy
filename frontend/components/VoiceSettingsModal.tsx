@@ -59,7 +59,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
       const sampleText =
         language === "ml"
           ? "നമസ്കാരം! AWY വോയ്‌സ് അസിസ്റ്റന്റ് സജീവമാണ്."
-          : "Hello! AWY voice assistant is online and grounded in verified vehicle data.";
+          : "Hello! AWY voice assistant is ready to discuss your travel needs and budget.";
 
       const res = await fetch(`${API_V1_BASE}/voice/elevenlabs/tts`, {
         method: "POST",
@@ -173,17 +173,6 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             {testStatus && (
               <p className="mt-2 text-[10px] text-indigo-700 font-medium">{testStatus}</p>
             )}
-          </div>
-
-          {/* Vehicle Intelligence Grounding Status */}
-          <div className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3.5 flex items-start space-x-3">
-            <span className="mt-0.5 text-base">🛡️</span>
-            <div>
-              <h4 className="font-bold text-slate-900 text-xs">Zero-Hallucination Vehicle Database Active</h4>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                All specifications, variants, prices, and features are strictly grounded in our verified inventory database. Unknown models are explicitly acknowledged.
-              </p>
-            </div>
           </div>
 
           {/* Language Selection */}

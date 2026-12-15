@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, Literal, Optional
 from pydantic import BaseModel, Field
 
 
@@ -11,42 +11,6 @@ class ToolMetadata(BaseModel):
     timeout_seconds: float = 5.0
     max_retries: int = 1
     requires_idempotency: bool = False
-
-
-class SearchVehiclesInput(BaseModel):
-    query: Optional[str] = None
-    make: Optional[str] = None
-    category: Optional[str] = None
-    body_type: Optional[str] = None
-    fuel_type: Optional[str] = None
-    transmission: Optional[str] = None
-    min_price: Optional[float] = Field(default=None, ge=0)
-    max_price: Optional[float] = Field(default=None, gt=0)
-    min_ncap: Optional[int] = Field(default=None, ge=1, le=5)
-    min_seating: Optional[int] = Field(default=None, ge=1, le=12)
-    dealership_id: str = "apex-kerala-01"
-    limit: int = Field(default=10, ge=1, le=50)
-
-
-class GetVehicleDetailsInput(BaseModel):
-    vehicle_id: str
-    dealership_id: str = "apex-kerala-01"
-
-
-class CompareVehiclesInput(BaseModel):
-    vehicle_ids: List[str] = Field(min_length=2, max_length=4)
-    dealership_id: str = "apex-kerala-01"
-
-
-class DealershipInventoryInput(BaseModel):
-    dealership_id: str = "apex-kerala-01"
-    fuel_type: Optional[str] = None
-    limit: int = Field(default=20, ge=1, le=100)
-
-
-class VehicleAvailabilityInput(BaseModel):
-    vehicle_id: str
-    dealership_id: str = "apex-kerala-01"
 
 
 class OnRoadPriceToolInput(BaseModel):
@@ -67,8 +31,7 @@ class EMIToolInput(BaseModel):
 
 
 class FinanceEstimateInput(BaseModel):
-    vehicle_id: Optional[str] = None
-    ex_showroom_price: Optional[float] = Field(default=None, gt=0)
+    ex_showroom_price: float = Field(gt=0)
     state_code: str = "KL"
     category: str = "4W"
     fuel_type: str = "Petrol"
@@ -94,7 +57,6 @@ class CustomerPreferencesUpdateInput(BaseModel):
 
 
 class LeadWriteInput(BaseModel):
-    variant_id: str
     user_name: str = Field(min_length=2, max_length=100)
     user_email: str
     user_phone: str = Field(min_length=10, max_length=15)

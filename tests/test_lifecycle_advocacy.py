@@ -5,10 +5,6 @@ from app.tools.registry import tool_registry
 
 
 REQUIRED_SECTION_11_TOOLS = {
-    "search_vehicles",
-    "get_vehicle_details",
-    "compare_vehicles",
-    "check_inventory",
     "calculate_on_road_price",
     "calculate_emi",
     "get_customer_preferences",
@@ -42,16 +38,15 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
         "/api/v1/agents/turn",
         json={
             "conversation_id": conv_id,
-            "user_input": "Show matching vehicles. I need an automatic family car under 15 lakh. I drive around 50 kilometres every day.",
+            "user_input": "I need an automatic family car under 15 lakh. I drive around 50 kilometres every day.",
             "language": "en",
         },
     )
     assert resp_en.status_code == 200
     d_en = resp_en.json()["data"]
     assert d_en["intent"] == "vehicle_discovery"
-    assert d_en["selected_vehicles"]
-    assert all(v["ex_showroom_price"] <= 1500000 for v in d_en["selected_vehicles"])
-    assert "50 km/day" in d_en["response_text"]
+    assert not d_en["tool_results"]
+    assert "kind of vehicle" in d_en["response_text"]
 
     # Unified voice/text endpoint also routes through LangGraph cleanly
     resp_voice = await client.post(
@@ -66,7 +61,7 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
     assert resp_voice.json()["data"]["session_memory"]["user_intent"] == "vehicle_discovery"
 
     # 2. Deterministic EMI check
-    veh = d_en["selected_vehicles"][0]
+    veh = {"make": "Tata", "model": "Nexon", "variant": "Standard", "ex_showroom_price": 1000000, "fuel_type": "Petrol"}
     on_road = await client.post(
         "/api/v1/calculate/on-road-price",
         json={"ex_showroom_price": veh["ex_showroom_price"], "state_code": "KL"},

@@ -25,18 +25,15 @@ jobs:
       - name: Compile backend Python modules
         run: python -m compileall -q app scripts tests
 
-      - name: Validate Alembic migrations and pilot ingestion on SQLite
+      - name: Validate Alembic migrations on SQLite
         env:
           DATABASE_URL: sqlite+aiosqlite:///./ci_verify.db
-          QDRANT_LOCAL_PATH: ./qdrant_storage/ci
         run: |
           alembic upgrade head
-          python scripts/ingest_data.py
 
       - name: Run full backend test suite
         env:
           DATABASE_URL: sqlite+aiosqlite:///./ci_verify.db
-          QDRANT_LOCAL_PATH: ./qdrant_storage/ci
         run: pytest tests -q
 
   frontend:
@@ -80,13 +77,8 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s
           --health-timeout 5s --health-retries 12
-      qdrant:
-        image: qdrant/qdrant:v1.20.0
-        ports:
-          - 6333:6333
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:awy_test@127.0.0.1:5432/awy_browser
-      QDRANT_URL: http://127.0.0.1:6333
       NEXT_PUBLIC_API_URL: http://127.0.0.1:8100
     steps:
       - uses: actions/checkout@v4
@@ -100,13 +92,10 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Migrate and verify pilot stores
+      - name: Migrate browser database
         run: |
           pip install -r requirements.txt
-          curl --fail --retry 20 --retry-connrefused --retry-delay 1 "$QDRANT_URL/readyz"
           alembic upgrade head
-          python scripts/ingest_data.py
-          python -m scripts.verify_browser_seed
 
       - name: Build frontend and install Chromium
         working-directory: frontend
@@ -141,17 +130,16 @@ jobs:
         run: docker compose up --build --detach --wait --wait-timeout 180
       - name: Check application routes and backing stores
         run: |
-          curl -fsS http://localhost:8000/api/v1/health | jq -e '.data.database.engine == "postgresql+asyncpg" and .data.qdrant.host == "qdrant" and .data.qdrant.collection_exists'
+          curl -fsS http://localhost:8000/api/v1/health | jq -e '.data.database.engine == "postgresql+asyncpg" and .data.database.status == "healthy"'
           for route in / /assistant /staff; do
             curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://localhost:3000$route" -o /dev/null
           done
-      - name: Restore pilot catalog in a second database
+      - name: Restore application schema in a second database
         run: |
-          curl -fsS http://localhost:8000/api/v1/vehicles | jq -e '.data | length > 0'
           docker compose exec -T postgres createdb -U awy awy_restored
           docker compose exec -T postgres pg_dump -U awy -Fc awy_drill | docker compose exec -T postgres pg_restore --exit-on-error -U awy -d awy_restored
           for db in awy_drill awy_restored; do
-            docker compose exec -T postgres psql -XAt -U awy -d "$db" -c 'SELECT id, make, model FROM vehicles ORDER BY id' > "$RUNNER_TEMP/$db.tsv"
+            docker compose exec -T postgres psql -XAt -U awy -d "$db" -c 'SELECT version_num FROM alembic_version ORDER BY version_num' > "$RUNNER_TEMP/$db.tsv"
           done
           test -s "$RUNNER_TEMP/awy_drill.tsv"
           diff "$RUNNER_TEMP/awy_drill.tsv" "$RUNNER_TEMP/awy_restored.tsv"

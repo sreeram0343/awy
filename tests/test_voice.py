@@ -50,7 +50,7 @@ async def test_voice_text_fallback_english():
         assert len(data["response_text"]) > 10
         assert data["audio_provider"] == "unconfigured"
         assert data["audio_base64"] is None
-        assert data["recommended_vehicles"] == []
+        assert "recommended_vehicles" not in data
         assert "budget" in data["response_text"]
 
 
@@ -104,20 +104,19 @@ async def test_consecutive_conversations_isolated():
 
         r1 = await ac.post("/api/v1/voice/text", json={
             "session_id": s1,
-            "text": "Tell me about the Mahindra XUV700",
+            "text": "I need an SUV",
             "language": "en",
         })
         assert r1.status_code == 200
-        assert r1.json()["data"]["recommended_vehicles"][0]["model"] == "XUV700"
+        assert "budget" in r1.json()["data"]["response_text"]
 
         r2 = await ac.post("/api/v1/voice/text", json={
             "session_id": s2,
-            "text": "What is its boot space?",
+            "text": "Hello",
             "language": "en",
         })
         assert r2.status_code == 200
-        # Session 2 must NOT inherit XUV700 from Session 1
-        assert "XUV700" not in r2.json()["data"]["response_text"]
+        assert "kind of vehicle" in r2.json()["data"]["response_text"]
 
 
 @pytest.mark.asyncio
@@ -161,10 +160,12 @@ def test_websocket_interrupt_and_chunked_audio(monkeypatch):
     with client.websocket_connect(session["websocket_url"]) as socket:
         assert socket.receive_json()["state"] == "listening"
 
-        socket.send_json({"type": "text_input", "text": "Tell me about Tata Nexon"})
+        socket.send_json({"type": "text_input", "text": "I need an automatic SUV"})
         seen_audio = False
         for _ in range(15):
             msg = socket.receive_json()
+            assert msg.get("type") != "vehicle_cards"
+            assert msg.get("state") != "searching_vehicles"
             if msg.get("type") == "audio_chunk":
                 seen_audio = True
                 assert msg["provider"] == "elevenlabs"

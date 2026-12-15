@@ -23,18 +23,6 @@ class Settings(BaseSettings):
     DATABASE_URL: Optional[str] = None
     SQLITE_FALLBACK_URL: str = "sqlite+aiosqlite:///./awy_dev.db"
 
-    # Qdrant Configuration
-    QDRANT_URL: Optional[str] = None
-    QDRANT_HOST: str = "localhost"
-    QDRANT_PORT: int = 6333
-    QDRANT_API_KEY: Optional[str] = None
-    QDRANT_COLLECTION_NAME: str = "automotive_reviews"
-    QDRANT_LOCAL_PATH: str = "./qdrant_storage"
-
-    # Embedding Configuration
-    EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
-    EMBEDDING_DIMENSION: int = 384
-
     # AI and Voice Configuration
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
@@ -80,8 +68,6 @@ class Settings(BaseSettings):
         return {
             "environment": self.active_env,
             "database_engine": "postgresql" if db_url.startswith("postgresql") else "sqlite",
-            "qdrant_target": self.QDRANT_URL or f"{self.QDRANT_HOST}:{self.QDRANT_PORT}",
-            "embedding_model": self.EMBEDDING_MODEL,
             "services": {
                 "gemini_llm": {
                     "provider": self.LLM_PROVIDER,
@@ -89,7 +75,7 @@ class Settings(BaseSettings):
                     "configured": has_gemini,
                     "required": False,
                     "missing_vars": [] if has_gemini else ["GEMINI_API_KEY"],
-                    "behavior_when_missing": "Uses deterministic LangGraph + catalog/finance tools without generative phrasing.",
+                    "behavior_when_missing": "Uses deterministic LangGraph + finance tools without generative phrasing.",
                 },
                 "elevenlabs_voice": {
                     "provider": "elevenlabs",

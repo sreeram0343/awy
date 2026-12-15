@@ -12,7 +12,6 @@ from fastapi import WebSocket
 
 from app.core.config import settings
 from app.core.logging import logger
-from app.services.vehicle_knowledge import vehicle_knowledge
 from app.services.elevenlabs_service import elevenlabs_service, split_text_for_tts
 
 try:
@@ -45,8 +44,6 @@ class VoiceSession:
             "interested_models": [],
             "research_topics": [],
             "task_plan_active": False,
-            "last_referenced_vehicle_id": None,
-            "last_referenced_vehicle_name": None
         }
 
 
@@ -121,12 +118,10 @@ class VoiceService:
             "model_engine": settings.GEMINI_MODEL if settings.GEMINI_API_KEY else "deterministic-langgraph",
             "benchmark_score": None,
             "intent_accuracy_percent": None,
-            "spec_verification_rate": None,
             "average_latency_ms": None,
             "csat_score": csat,
             "total_evaluations": total_fb,
             "guardrails_active": [
-                "Catalog-Grounded Spec Verification",
                 "Deterministic Financial Engines",
                 "Consent & Privacy Enforcement",
                 "Typed Tool Permission Registry",
@@ -229,7 +224,6 @@ class VoiceService:
         user_text: str,
         language: str,
         draft_response: str,
-        selected_vehicles: Optional[List[Dict[str, Any]]] = None,
         intent: Optional[str] = None,
         session_id: Optional[str] = None,
     ) -> str:
@@ -245,11 +239,6 @@ class VoiceService:
         if intent in {"finance", "appointment_coordination", "customer_resolution", "ownership_support", "human_handoff"}:
             return draft_response
 
-        # Never rewrite strict safety escalations or missing-inventory refusals
-        low = draft_response.lower()
-        if any(tok in low for tok in ["immediately pull over", "emergency", "we do not currently have", "not in our verified inventory"]):
-            return draft_response
-
         is_malayalam = language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in user_text)
         session = self.get_session(session_id) if session_id else None
 
@@ -258,10 +247,6 @@ class VoiceService:
             for turn in session.conversation_history[-4:]:
                 history_lines.append(f"{turn.get('role', 'user').capitalize()}: {turn.get('content', '')}")
 
-        grounding_vehicles = ""
-        if selected_vehicles:
-            grounding_vehicles = vehicle_knowledge.format_vehicle_context_for_llm(selected_vehicles[:4])
-
         prompt_parts = []
         if history_lines:
             prompt_parts.append("RECENT HISTORY:\n" + "\n".join(history_lines))
@@ -269,16 +254,13 @@ class VoiceService:
         if intent:
             prompt_parts.append(f"DETECTED INTENT: {intent}")
         prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
-        if grounding_vehicles:
-            prompt_parts.append(f"VERIFIED VEHICLE RECORDS:\n{grounding_vehicles}")
-
         system_instruction = (
             "You are AWY (Agent With You), a friendly, knowledgeable male automotive companion for an Indian dealership. "
             f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
             "RULES:\n"
             "1. Keep ALL exact numbers, prices in ₹/Lakh, EMI figures, NCAP ratings, model names, and tool facts identical to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
             "2. Rewrite in 1 to 3 concise, natural spoken sentences optimized for text-to-speech playback (no markdown bullets, asterisks, or tables).\n"
-            "3. Never invent vehicles, prices, or policies not present in the authoritative output or verified vehicle records."
+            "3. Never invent vehicles, prices, or policies not present in the authoritative output."
         )
 
         try:
@@ -363,128 +345,34 @@ class VoiceService:
                 # Stop synthesizing remaining chunks if provider is unconfigured or errored
                 break
 
-    async def process_user_intent(
-        self, text: str, language: str = "en", session_id: Optional[str] = None
-    ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]], Dict[str, Any]]:
-        """
-        Processes user query and returns (response_text, recommended_vehicles, tool_executed, session_memory).
-        Strictly grounds all automotive specifications, comparisons, and availability in the verified vehicle database.
-        """
-        start_time = time.time()
-        text_lower = text.lower().strip()
-        is_malayalam = language == "ml" or any('\u0d00' <= char <= '\u0d7f' for char in text)
-
-        session = self.get_session(session_id) if session_id else None
-        if session is None and session_id:
-            session = VoiceSession(session_id=session_id, language=language)
-            self.sessions[session_id] = session
-        memory = session.memory if session else {
-            "customer_name": None,
-            "user_intent": "General AI Consultation",
-            "active_agent": "Supervisor Agent",
-            "preferred_body_type": None,
-            "budget_max_lakhs": None,
-            "preferred_fuel": None,
-            "interested_models": [],
-            "research_topics": [],
-            "task_plan_active": False,
-            "last_referenced_vehicle_id": None,
-            "last_referenced_vehicle_name": None
-        }
-
-        # Track conversation history in session
-        if session:
-            session.conversation_history.append({"role": "user", "content": text})
-            if len(session.conversation_history) > 12:
-                session.conversation_history = session.conversation_history[-12:]
-            session.last_active = datetime.now(timezone.utc)
-
-        # Update automotive conversational context
-        if any(w in text_lower for w in ["emi", "loan", "finance", "on-road", "on road", "ഇഎംഐ", "ലോൺ"]):
-            memory["user_intent"] = "Automotive Financing & EMI"
-            memory["active_agent"] = "Finance Agent"
-        elif any(w in text_lower for w in ["test drive", "appointment", "slot", "ടെസ്റ്റ് ഡ്രൈവ്"]):
-            memory["user_intent"] = "Test Drive Coordination"
-            memory["active_agent"] = "Appointment Agent"
-        elif any(w in text_lower for w in ["compare", "vs", "versus", "താരതമ്യം"]):
-            memory["user_intent"] = "Vehicle Comparison"
-            memory["active_agent"] = "Vehicle Knowledge Agent"
-        else:
-            memory["user_intent"] = "Automotive Discovery & Advice"
-            memory["active_agent"] = "Vehicle Discovery Agent"
-
-        # 1. First, check deterministic vehicle knowledge base for any vehicle query or missing vehicle
-        v_resp, v_vehicles, v_tool = vehicle_knowledge.answer_vehicle_query_deterministic(
-            query=text,
-            language=language,
-            session_memory=memory
-        )
-
-        # 2. Try Gemini API with strict vehicle grounding if available
-        if self.gemini_client:
-            try:
-                # Format retrieved vehicle records for grounding
-                grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
-
-                system_prompt = (
-                    "You are AWY (Agent With You), a precision automotive AI assistant platform. "
-                    f"Respond in {'Malayalam (മലയാളം)' if is_malayalam else 'English'}. "
-                    "CRITICAL ZERO-HALLUCINATION RULES:\n"
-                    "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
-                    "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
-                    "3. If a record is missing, say it is unavailable. Never list inventory.\n"
-                    "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences). When comparing vehicles side by side, begin with 'Comparing <Vehicle A> and <Vehicle B>:'.\n\n"
-                    f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
-                )
-
-                # Build multi-turn context
-                conversation_context = ""
-                if session and len(session.conversation_history) > 1:
-                    history_lines = []
-                    for turn in session.conversation_history[-6:-1]:
-                        role = turn.get("role", "user")
-                        content = turn.get("content", "")
-                        history_lines.append(f"{role.capitalize()}: {content}")
-                    conversation_context = "PREVIOUS CONVERSATION:\n" + "\n".join(history_lines) + "\n\n"
-
-                combined_content = f"{conversation_context}User Query: {text}"
-
-                response = await asyncio.wait_for(
-                    self.gemini_client.aio.models.generate_content(
-                        model=settings.GEMINI_MODEL,
-                        contents=combined_content,
-                        config=genai_types.GenerateContentConfig(
-                            system_instruction=system_prompt,
-                            temperature=0.2,
-                            max_output_tokens=800,
+    async def answer_automotive_fact(self, question: str, ml: bool) -> str:
+        """Send only the current automotive question, never the customer profile or history."""
+        unavailable = ("ഇപ്പോൾ ഈ വിവരം ഓൺലൈനിൽ സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല." if ml else
+                       "Live web search couldn't verify that information right now.")
+        if not self.gemini_client:
+            return unavailable
+        try:
+            result = await asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=question,
+                    config=genai_types.GenerateContentConfig(
+                        tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
+                        system_instruction=(
+                            "Answer only the specific automotive question in two short spoken sentences. "
+                            "Use sourced facts, prefer manufacturer or government sources. "
+                            "Never list products, stock or offers. Never take actions. Respond in "
+                            + ("Malayalam." if ml else "English.")
                         ),
                     ),
-                    timeout=10,
-                )
-                if response and response.text:
-                    resp_text = response.text.strip()
-                    tool_trace = v_tool or {
-                        "tool_name": "gemini_grounded_reasoning",
-                        "status": "success",
-                        "input_parameters": {"query": text, "language": "ml" if is_malayalam else "en"},
-                        "output_summary": f"Grounded reasoning executed with verified inventory schema",
-                        "latency_ms": round((time.time() - start_time) * 1000, 2)
-                    }
-
-                    if session:
-                        session.conversation_history.append({"role": "assistant", "content": resp_text})
-                    return resp_text, v_vehicles, tool_trace, memory
-            except Exception as e:
-                logger.warning("gemini.grounded_reply.fallback kind=%s", type(e).__name__)
-
-        # 3. If vehicle query was matched deterministically, return it
-        if v_resp is not None:
-            if session:
-                session.conversation_history.append({"role": "assistant", "content": v_resp})
-            return v_resp, v_vehicles, v_tool, memory
-
-        reply = "ഏത് മോഡലിനെക്കുറിച്ചാണ് ചോദിക്കുന്നത്?" if is_malayalam else "Which model do you mean?"
-        return reply, [], None, memory
+                ), timeout=10,
+            )
+            metadata = result.candidates[0].grounding_metadata
+            if metadata and metadata.grounding_chunks and result.text:
+                return result.text.strip()
+        except Exception as exc:
+            logger.warning("Automotive fact lookup unavailable: %s", type(exc).__name__)
+        return unavailable
 
 
 voice_service = VoiceService()

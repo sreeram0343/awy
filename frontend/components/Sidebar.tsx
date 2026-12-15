@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   AwyLogo,
   VoiceIcon,
-  CompareIcon,
   DocumentIcon,
   ClockIcon,
   HeartIcon,
@@ -17,7 +16,6 @@ import {
 
 export type NavTab =
   | "assistant"
-  | "compare"
   | "finance"
   | "test_drives"
   | "my_vehicles"
@@ -30,7 +28,6 @@ interface SidebarProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
   ownedCount?: number;
-  compareCount?: number;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -39,13 +36,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
   ownedCount = 0,
-  compareCount = 0,
   mobileOpen = false,
   onCloseMobile,
 }) => {
   const mainNavItems = [
     { id: "assistant" as NavTab, label: "AI Assistant", icon: VoiceIcon },
-    { id: "compare" as NavTab, label: "Compare", icon: CompareIcon, badge: compareCount || undefined },
     { id: "finance" as NavTab, label: "Finance & EMI", icon: DocumentIcon },
     { id: "test_drives" as NavTab, label: "Test Drives", icon: CheckIcon },
     { id: "my_vehicles" as NavTab, label: "My Vehicles", icon: HeartIcon, badge: ownedCount || undefined },

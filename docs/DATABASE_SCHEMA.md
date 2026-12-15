@@ -18,8 +18,7 @@ AWY uses PostgreSQL (`postgresql+asyncpg://...`) as its authoritative production
 
 ## 2. Core Lifecycle Tables
 
-### Catalog & Pricing
-- `vehicles`, `variants`, `specs`, `price_history`, `reviews`, `dealership_inventory`
+Historical migrations retain legacy vehicle tables so upgrades preserve existing data. The runtime has no models or APIs for those tables.
 
 ### Customer Identity, Memory & Consent
 - `customers` (`dealership_id`, `name`, `phone`, `email`, `preferred_language`)
@@ -28,7 +27,7 @@ AWY uses PostgreSQL (`postgresql+asyncpg://...`) as its authoritative production
 - `conversations`, `conversation_messages` (multi-turn checkpoints + message logs)
 
 ### Pre-Purchase & Post-Purchase Operations
-- `leads`, `lead_vehicles`
+- `leads`
 - `appointments` (test-drive requests with `uq_active_appointment_slot` constraint)
 - `owned_vehicles` (`make`, `model`, `variant`, `category`, `fuel_type`, `odometer_km`, `next_service_due_km`, `next_service_due_date`, `warranty_expiry_date`, `warranty_km_limit`)
 - `service_appointments` (`service_type`, `reported_issue`, `status`, `uq_active_service_slot` collision guard)

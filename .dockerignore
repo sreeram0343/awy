@@ -7,7 +7,5 @@
 !alembic/**
 !scripts/
 !scripts/**
-!data/
-!data/**
 **/__pycache__
 **/*.pyc

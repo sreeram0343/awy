@@ -223,7 +223,7 @@ async def run_real_agent_evaluation(
         )
         ok = res["intent"] == sc["expected_intent"] and bool(res["response_text"])
         if sc["expected_intent"] == "vehicle_discovery":
-            ok = ok and not res["selected_vehicles"] and not res["tool_results"] and res["response_text"].count("?") == 1
+            ok = ok and not res["tool_results"] and res["response_text"].count("?") == 1
         if ok:
             passed += 1
         latencies.append(res["latency_ms"])

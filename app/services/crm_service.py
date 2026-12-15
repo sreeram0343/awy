@@ -11,10 +11,7 @@ from app.core.logging import logger
 from app.models.agent_ops import AuditLog
 from app.models.customer import ConsentRecord, Customer
 from app.models.lead import Lead
-from app.models.operations import Appointment, FollowUpTask, LeadVehicle
-from app.models.variant import Variant
-from app.services.catalog_service import catalog_service
-from app.services.financial.on_road_price_engine import on_road_price_engine
+from app.models.operations import Appointment, FollowUpTask
 from app.schemas.lead import LeadCreate, LeadResponse
 
 VALID_LEAD_TRANSITIONS: Dict[str, set[str]] = {
@@ -80,7 +77,6 @@ class CRMService:
     def _serialize_lead(lead: Lead) -> Dict[str, Any]:
         return {
             "id": str(lead.id),
-            "variant_id": str(lead.variant_id or lead.requested_variant_id or uuid.UUID(int=0)),
             "vehicle_name": lead.vehicle_name or "Customer Selected Vehicle",
             "user_name": lead.user_name,
             "user_email": lead.user_email,
@@ -107,7 +103,6 @@ class CRMService:
             "id": str(apt.id),
             "dealership_id": apt.dealership_id,
             "lead_id": str(apt.lead_id) if apt.lead_id else None,
-            "variant_id": str(apt.variant_id) if apt.variant_id else None,
             "customer_name": apt.customer_name,
             "phone": apt.customer_phone,
             "email": apt.customer_email,
@@ -143,13 +138,13 @@ class CRMService:
         if idempotency_key:
             existing = await db.scalar(select(Lead).where(Lead.idempotency_key == idempotency_key))
             if existing is not None:
-                if (existing.dealership_id, existing.user_phone, existing.user_email, existing.requested_variant_id) != (
-                    req.dealership_id, req.user_phone, req.user_email, req.variant_id
+                if (existing.dealership_id, existing.user_phone, existing.user_email, existing.vehicle_name) != (
+                    req.dealership_id, req.user_phone, req.user_email, vehicle_name or req.vehicle_name
                 ):
                     raise HTTPException(409, "Idempotency key already used")
                 return LeadResponse(
                     id=existing.id,
-                    variant_id=existing.variant_id or existing.requested_variant_id or req.variant_id,
+                    vehicle_name=existing.vehicle_name,
                     user_name=existing.user_name,
                     user_email=existing.user_email,
                     user_phone=existing.user_phone,
@@ -182,17 +177,9 @@ class CRMService:
             )
         )
 
-        variant = await db.get(Variant, req.variant_id)
-        resolved_vehicle_name = vehicle_name
-        if variant is not None and not resolved_vehicle_name:
-            await db.refresh(variant, attribute_names=["vehicle"])
-            resolved_vehicle_name = f"{variant.vehicle.make} {variant.vehicle.model} {variant.name}".strip()
-
         lead = Lead(
-            variant_id=variant.id if variant else None,
-            requested_variant_id=req.variant_id,
             customer_id=customer.id,
-            vehicle_name=resolved_vehicle_name or "Customer Selected Vehicle",
+            vehicle_name=vehicle_name or req.vehicle_name,
             user_name=req.user_name,
             user_email=req.user_email,
             user_phone=req.user_phone,
@@ -214,9 +201,6 @@ class CRMService:
         db.add(lead)
         await db.flush()
 
-        if variant is not None:
-            db.add(LeadVehicle(lead_id=lead.id, variant_id=variant.id, interest_level="primary"))
-
         db.add(
             AuditLog(
                 dealership_id=req.dealership_id,
@@ -233,7 +217,7 @@ class CRMService:
 
         return LeadResponse(
             id=lead.id,
-            variant_id=lead.variant_id or lead.requested_variant_id or req.variant_id,
+            vehicle_name=lead.vehicle_name,
             user_name=lead.user_name,
             user_email=lead.user_email,
             user_phone=lead.user_phone,
@@ -360,7 +344,6 @@ class CRMService:
         actor_id: str,
         actor_type: str = "staff",
         lead_id: Optional[uuid.UUID] = None,
-        variant_id: Optional[uuid.UUID] = None,
         lead_contact: bool = False,
         idempotency_key: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -370,19 +353,14 @@ class CRMService:
             )
             if existing is not None:
                 if (existing.dealership_id, existing.customer_phone, existing.customer_email, existing.customer_name,
-                    existing.variant_id, existing.preferred_date, existing.preferred_time_slot, existing.dealership_location,
+                    existing.preferred_date, existing.preferred_time_slot, existing.dealership_location,
                     existing.vehicle_label, bool(existing.lead_id)) != (
-                    dealership_id, customer_phone, customer_email, customer_name, variant_id, preferred_date,
+                    dealership_id, customer_phone, customer_email, customer_name, preferred_date,
                     preferred_time_slot, dealership_location, vehicle_model, bool(lead_contact or lead_id)
                 ):
                     raise HTTPException(409, "Idempotency key already used")
                 return self._serialize_appointment(existing)
 
-        if variant_id and actor_type == "customer":
-            vehicle = await catalog_service.get_vehicle_by_id(db, str(variant_id), dealership_id)
-            if not vehicle or not vehicle["is_active"] or vehicle["id"] != str(variant_id):
-                raise HTTPException(422, "Unknown catalog variant")
-            vehicle_model = f"{vehicle['make']} {vehicle['model']} {vehicle['variant']}".strip()
         available = await self.check_slot_availability(
             db, dealership_id, dealership_location, preferred_date, preferred_time_slot, vehicle_model
         )
@@ -413,30 +391,24 @@ class CRMService:
 
         # Appointment consent alone never authorizes a sales follow-up.
         if lead_contact:
-            if actor_type != "customer" or not variant_id or not vehicle["ex_showroom_price"]:
-                raise HTTPException(422, "A priced catalog variant is required")
-            estimate = on_road_price_engine.calculate_on_road_price(
-                state_code="KL", category=vehicle["category"], fuel_type="EV" if vehicle["fuel_type"] == "Electric" else vehicle["fuel_type"],
-                ex_showroom_price=vehicle["ex_showroom_price"],
-            )
+            if actor_type != "customer":
+                raise HTTPException(422, "Customer consent required")
             lead_id = uuid.uuid4()
             db.add(ConsentRecord(customer_id=customer.id, dealership_id=dealership_id, purpose="lead_contact",
                                  granted=True, granted_at=now, source_channel=actor_type))
             db.add(Lead(
                 id=lead_id, customer_id=customer.id, dealership_id=dealership_id,
-                variant_id=variant_id, requested_variant_id=variant_id, vehicle_name=vehicle_model,
+                vehicle_name=vehicle_model,
                 user_name=customer_name, user_email=customer_email or "", user_phone=customer_phone,
-                state_code="KL", computed_on_road_price=estimate["total_on_road_price"],
+                state_code="KL", computed_on_road_price=0,
                 status="new", consent_given=True, consent_timestamp=now, notes="Requested sales contact with test drive",
             ))
             await db.flush()
-            db.add(LeadVehicle(lead_id=lead_id, variant_id=variant_id, interest_level="primary"))
 
         apt = Appointment(
             dealership_id=dealership_id,
             lead_id=lead_id,
             customer_id=customer.id,
-            variant_id=variant_id,
             vehicle_label=vehicle_model,
             customer_name=customer_name,
             customer_phone=customer_phone,

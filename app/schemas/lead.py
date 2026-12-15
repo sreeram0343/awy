@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, EmailStr
 
 
 class LeadCreate(BaseModel):
-    variant_id: UUID
+    vehicle_name: Optional[str] = Field(default=None, max_length=160)
     user_name: str = Field(min_length=2, max_length=100)
     user_email: str = Field(description="User contact email")
     user_phone: str = Field(min_length=10, max_length=15)
@@ -17,7 +17,7 @@ class LeadCreate(BaseModel):
 
 class LeadResponse(BaseModel):
     id: UUID
-    variant_id: UUID
+    vehicle_name: Optional[str] = Field(default=None, max_length=160)
     user_name: str
     user_email: str
     user_phone: str

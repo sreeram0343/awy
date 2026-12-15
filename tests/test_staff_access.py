@@ -1,5 +1,4 @@
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete
@@ -16,7 +15,7 @@ async def auth(db, user, dealer, role):
 @pytest.mark.asyncio
 async def test_tenant_and_role_boundaries(client, test_db):
     endpoint = "/api/v1/leads"
-    lead = {"variant_id": str(uuid4()), "user_name": "Test User", "user_email": "test@example.org",
+    lead = {"vehicle_name": "Family car", "user_name": "Test User", "user_email": "test@example.org",
             "user_phone": "1234567890", "state_code": "KL", "dealership_id": "dealer-a",
             "computed_on_road_price": 100000, "consent_given": True}
     saved = await client.post(f"{endpoint}/dispatch", json=lead)

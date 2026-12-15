@@ -38,13 +38,13 @@ test("purchase planning remembers the budget after reload and never loads invent
     if (text === "petrol automatic") await page.reload();
     const mute = page.getByRole("button", { name: "Mute Audio", exact: true });
     if (await mute.isVisible()) await mute.click();
-    const input = page.getByPlaceholder(/Ask about SUVs/);
+    const input = page.getByPlaceholder(/Tell me about your travel/);
     await input.fill(text);
     const [response] = await Promise.all([page.waitForResponse("**/api/v1/voice/text"), input.press("Enter")]);
     expect(response.ok()).toBeTruthy();
     const { data } = await response.json();
     expect(data.response_text).toContain(expected);
-    expect(data.recommended_vehicles).toEqual([]);
+    expect(data).not.toHaveProperty("recommended_vehicles");
     await expect(page.getByText(data.response_text, { exact: true })).toBeVisible();
   }
   expect(inventory).toEqual([]);
@@ -69,7 +69,7 @@ test("a spoken answer continues the same plan as typed answers", async ({ page }
   });
   await page.goto("/assistant");
   await page.getByRole("button", { name: "Mute Audio", exact: true }).click();
-  const input = page.getByPlaceholder(/Ask about SUVs/);
+  const input = page.getByPlaceholder(/Tell me about your travel/);
   await input.fill("A sedan under 12 lakh");
   await input.press("Enter");
   await expect(page.getByText(/Which fuel/)).toBeVisible();

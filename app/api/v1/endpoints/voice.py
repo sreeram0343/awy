@@ -1,4 +1,3 @@
-import re
 import json
 from uuid import UUID
 from pydantic import ValidationError
@@ -29,7 +28,6 @@ from app.schemas.voice import (
 )
 from app.services.voice_service import voice_service
 from app.services.elevenlabs_service import elevenlabs_service
-from app.services.vehicle_knowledge import vehicle_knowledge
 from app.core.logging import logger
 
 router = APIRouter()
@@ -39,86 +37,59 @@ async def _run_automotive_turn(
     text: str,
     language: str,
     session_id: str,
-    db: Optional[AsyncSession] = None,
+    db: AsyncSession,
     customer_id: Optional[str] = None,
     consent_given: bool = False,
 ):
-    """
-    Executes an automotive turn using grounded VehicleKnowledge + 10-node LangGraph orchestrator.
-    Uses SQL-backed LangGraph execution for discovery, advocacy, finance, appointments,
-    ownership support, complaints, and human handoff, while delegating fine-grained
-    spec attribute / pronoun Q&A and unsupported model refusal to grounded VehicleKnowledge.
-    """
     if customer_id:
         try:
             UUID(customer_id)
         except ValueError:
             raise HTTPException(422, "Invalid customer identifier") from None
-    # Only explicit model facts use the inventory and its pronoun context.
-    # All short answers must reach the same checkpoint as the original question.
-    facts = re.search(
-        r"\b(tell me about|price of|compare|versus|vs)\b|മൈലേജ്|വില"
-        r"|\b(what|how|its|does|show)\b.*\b(specs?|boot space|airbags?|mileage|range|price)\b"
-        r"|\b(creta|nexon|xuv700|punch|vitara|swift)\b.*\b(price|mileage|range|specs?)\b",
-        text.lower(),
-    )
-    if db is not None:
-        try:
-            if facts and not re.search(r"compare (these|those|them|the first)|search (the )?web", text.lower()):
-                await vehicle_knowledge.sync_from_db(db)
-            else:
-                lg_res = await awy_orchestrator.run_turn(
-                    db=db,
-                    conversation_id=session_id,
-                    user_input=text,
-                    language=language,
-                    customer_id=customer_id,
-                    consent_given=consent_given,
-                )
-                first_tool = lg_res["tool_results"][0] if lg_res.get("tool_results") else None
-                tool_trace = (
-                    {
-                        "tool_name": first_tool["tool_name"],
-                        "status": first_tool["status"],
-                        "input_parameters": {},
-                        "output_summary": f"Executed {first_tool['tool_name']} via {lg_res['active_agent']}",
-                        "latency_ms": float(first_tool.get("duration_ms") or lg_res.get("latency_ms", 0.0)),
-                    }
-                    if first_tool
-                    else None
-                )
-                selected = lg_res.get("selected_vehicles") or []
-                spoken_text = lg_res["response_text"]
-                refine = lg_res["intent"] != "vehicle_discovery"
-                if refine:
-                    spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
-                        user_text=text,
-                        language=language,
-                        draft_response=lg_res["response_text"],
-                        selected_vehicles=selected,
-                        intent=lg_res.get("intent"),
-                        session_id=session_id,
-                    )
-                return (
-                    spoken_text,
-                    selected,
-                    tool_trace,
-                    {
-                        "active_agent": lg_res["active_agent"],
-                        "user_intent": lg_res["intent"],
-                        "execution_status": lg_res["status"],
-                        "llm_provider": settings.LLM_PROVIDER if refine and voice_service.gemini_client else "deterministic",
-                    },
-                )
-        except Exception as exc:
-            logger.warning("voice.orchestration.failed kind=%s", type(exc).__name__)
-            raise HTTPException(503, "Vehicle data unavailable. Please retry.") from None
-
-    return await voice_service.process_user_intent(
-        text=text,
-        language=language,
-        session_id=session_id,
-    )
+    try:
+        lg_res = await awy_orchestrator.run_turn(
+            db=db,
+            conversation_id=session_id,
+            user_input=text,
+            language=language,
+            customer_id=customer_id,
+            consent_given=consent_given,
+        )
+        first_tool = lg_res["tool_results"][0] if lg_res.get("tool_results") else None
+        tool_trace = (
+            {
+                "tool_name": first_tool["tool_name"],
+                "status": first_tool["status"],
+                "input_parameters": {},
+                "output_summary": f"Executed {first_tool['tool_name']} via {lg_res['active_agent']}",
+                "latency_ms": float(first_tool.get("duration_ms") or lg_res.get("latency_ms", 0.0)),
+            }
+            if first_tool
+            else None
+        )
+        spoken_text = lg_res["response_text"]
+        refine = lg_res["intent"] != "vehicle_discovery"
+        if refine:
+            spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
+                user_text=text,
+                language=language,
+                draft_response=lg_res["response_text"],
+                intent=lg_res.get("intent"),
+                session_id=session_id,
+            )
+        return (
+            spoken_text,
+            tool_trace,
+            {
+                "active_agent": lg_res["active_agent"],
+                "user_intent": lg_res["intent"],
+                "execution_status": lg_res["status"],
+                "llm_provider": settings.LLM_PROVIDER if refine and voice_service.gemini_client else "deterministic",
+            },
+        )
+    except Exception as exc:
+        logger.warning("voice.orchestration.failed kind=%s", type(exc).__name__)
+        raise HTTPException(503, "Conversation unavailable. Please retry.") from None
 
 
 @router.post("/session", response_model=APIEnvelope[VoiceSessionResponse])
@@ -190,9 +161,9 @@ async def text_query_fallback(
 ):
     """
     Unified automotive text/voice turn endpoint with LangGraph orchestration,
-    catalog-grounded vehicle intelligence, and configured TTS synthesis.
+    customer preferences, and configured TTS synthesis.
     """
-    response_text, recommended_vehicles, tool_trace, memory = await _run_automotive_turn(
+    response_text, tool_trace, memory = await _run_automotive_turn(
         text=payload.text,
         language=payload.language,
         session_id=payload.session_id,
@@ -222,7 +193,6 @@ async def text_query_fallback(
         provider_status=provider_status,
         error_detail=err_detail,
         language=payload.language,
-        recommended_vehicles=recommended_vehicles,
         state="idle",
         tool_executed=tool_exec_obj,
         session_memory=memory
@@ -323,9 +293,9 @@ async def run_voice_agent_tool(
 ):
     """
     Bridge endpoint enabling @elevenlabs/client clientTools to invoke AWY's
-    SQL-backed LangGraph customer advocacy, inventory, EMI, ownership, and complaint logic.
+    SQL-backed LangGraph customer advocacy, EMI, ownership, and complaint logic.
     """
-    response_text, vehicles, tool_trace, memory = await _run_automotive_turn(
+    response_text, tool_trace, memory = await _run_automotive_turn(
         text=payload.text,
         language=payload.language,
         session_id=payload.session_id,
@@ -336,7 +306,6 @@ async def run_voice_agent_tool(
     return APIEnvelope[Dict[str, Any]](
         data={
             "response_text": response_text,
-            "recommended_vehicles": vehicles,
             "tool_executed": tool_trace,
             "session_memory": memory,
         }
@@ -404,7 +373,7 @@ async def get_agent_evaluation(db: AsyncSession = Depends(get_db)):
 @router.post("/evaluate-benchmark", response_model=APIEnvelope[dict])
 async def run_benchmark_evaluation(staff: StaffCredential = Depends(require_manager), db: AsyncSession = Depends(get_db)):
     """
-    Executes the real LangGraph evaluation suite against persisted catalog data.
+    Executes the real LangGraph evaluation suite against conversation scenarios.
     """
     from app.api.v1.endpoints.operations import EvaluationRunRequest, run_real_agent_evaluation
     return await run_real_agent_evaluation(EvaluationRunRequest(), staff=staff, db=db)
@@ -421,13 +390,11 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         t_low = user_text.lower()
         if any(w in t_low for w in ["emi", "loan", "finance", "on-road", "on road"]):
             await websocket.send_json({"type": "state_change", "state": "calculating"})
-        elif any(w in t_low for w in ["suv", "ev", "car", "bike", "under", "compare"]):
-            await websocket.send_json({"type": "state_change", "state": "searching_vehicles"})
         elif any(w in t_low for w in ["test drive", "book", "appointment"]):
             await websocket.send_json({"type": "state_change", "state": "awaiting_confirmation"})
 
         async with AsyncSessionLocal() as ws_db:
-            response_text, vehicles, tool_trace, memory = await _run_automotive_turn(
+            response_text, tool_trace, memory = await _run_automotive_turn(
                 user_text, language=lang, session_id=session.session_id, db=ws_db
             )
 
@@ -444,8 +411,6 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         await websocket.send_json({"type": "state_change", "state": "speaking"})
         await websocket.send_json({"type": "agent_transcript", "text": response_text})
 
-        if vehicles:
-            await websocket.send_json({"type": "vehicle_cards", "vehicles": vehicles})
 
         sent_audio = False
         last_provider = "unconfigured"
@@ -488,7 +453,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     """
     Bidirectional streaming WebSocket for real-time audio input, speech output, and state synchronization.
-    Supports interruption, live transcription, grounded vehicle intelligence, and adaptive speech audio.
+    Supports interruption, live transcription, preference discovery, and adaptive speech audio.
     """
     await websocket.accept()
     session = voice_service.get_session(session_id)

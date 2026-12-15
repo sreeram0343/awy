@@ -1,22 +1,15 @@
 import uuid
 from datetime import datetime, timezone
-from typing import Optional, TYPE_CHECKING
+from typing import Optional
 from sqlalchemy import String, Boolean, Numeric, Integer, Text, DateTime, ForeignKey, Index
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
-
-if TYPE_CHECKING:
-    from app.models.variant import Variant
 
 
 class Lead(Base):
     __tablename__ = "leads"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    variant_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("variants.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    requested_variant_id: Mapped[Optional[uuid.UUID]] = mapped_column(nullable=True)
     customer_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
     )
@@ -52,7 +45,6 @@ class Lead(Base):
         nullable=False,
     )
 
-    variant: Mapped[Optional["Variant"]] = relationship("Variant", back_populates="leads")
 
     __table_args__ = (
         Index("idx_leads_status_created", "status", "created_at"),

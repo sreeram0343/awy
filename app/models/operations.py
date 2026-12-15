@@ -16,28 +16,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-class LeadVehicle(Base):
-    """Association between a sales lead and one or more candidate vehicle variants."""
-
-    __tablename__ = "lead_vehicles"
-    __table_args__ = (
-        Index("idx_lead_vehicles_lead", "lead_id"),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    lead_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    variant_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("variants.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    interest_level: Mapped[str] = mapped_column(String(20), nullable=False, default="primary")
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
-    )
-
-
 class Appointment(Base):
     """Transactional test-drive appointment with explicit state machine and double-booking guard."""
 
@@ -68,9 +46,6 @@ class Appointment(Base):
     )
     customer_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    variant_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("variants.id", ondelete="SET NULL"), nullable=True, index=True
     )
     vehicle_label: Mapped[str] = mapped_column(String(160), nullable=False)
     customer_name: Mapped[str] = mapped_column(String(120), nullable=False)

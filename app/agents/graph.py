@@ -14,87 +14,14 @@ from app.agents.state import AWYGraphState
 from app.core.logging import logger
 from app.models.agent_ops import AgentRun
 from app.models.customer import Customer
-from app.services.catalog_service import catalog_service
+from app.services.voice_service import voice_service
 from app.services.memory_service import memory_service
 from app.services.ownership_service import ownership_service
-from app.services.query_parser import QueryParser
 from app.tools.registry import ExecutionContext, sanitize_untrusted_text, tool_executor
 
 
 def _is_malayalam(text: str, language: str) -> bool:
     return language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in text)
-
-
-def _extract_requirements(text: str, prev_reqs: Dict[str, Any]) -> Dict[str, Any]:
-    """Deterministic English + Malayalam constraint and financial parameter extractor."""
-    reqs = dict(prev_reqs or {})
-    parsed = QueryParser.parse_query(text)
-    t = text.lower()
-
-    if re.search(r"\b(?:motorcycles?|bikes?|2w)\b|ബൈക്ക്", t) and reqs.get("category") == "4W":
-        reqs = {}
-    if re.search(r"\b(?:cars?|suvs?|4w)\b|കാർ", t) and reqs.get("category") == "2W":
-        reqs = {}
-    if parsed.max_price is not None:
-        reqs["max_price"] = parsed.max_price
-    if parsed.min_price is not None:
-        reqs["min_price"] = parsed.min_price
-    if parsed.fuel_type:
-        reqs["fuel_type"] = parsed.fuel_type
-    if parsed.body_type:
-        reqs["body_type"] = parsed.body_type
-    if parsed.min_ncap_rating is not None:
-        reqs["min_ncap"] = parsed.min_ncap_rating
-
-    # Malayalam / English price extraction ("15 ലക്ഷം രൂപയ്ക്ക് താഴെ", "under 15 lakh")
-    ml_price = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:ലക്ഷം|ലക്ഷ)", text)
-    if ml_price and ("താഴെ" in text or "കുറവ" in text or "ബജറ്റ്" in text or "under" in t):
-        reqs["max_price"] = float(ml_price.group(1)) * 100000.0
-
-    # Transmission detection (English + Malayalam)
-    if re.search(r"\b(?:automatic|amt|cvt|dct|dca)\b", t) or re.search(r"\bAT\b", text) or "ഓട്ടോമാറ്റിക്" in text:
-        reqs["transmission"] = "Automatic"
-    elif "manual" in t or "മാനുവൽ" in text:
-        reqs["transmission"] = "Manual"
-
-    # Body type / safety Malayalam cues
-    if "suv" in t or "എസ്‌യുവി" in text or "എസ്യുവി" in text:
-        reqs["body_type"] = "SUV"
-    if any(k in t for k in ["safety", "safe", "ncap"]) or "സുരക്ഷ" in text:
-        reqs.setdefault("min_ncap", 4)
-    if any(k in t for k in ["mileage", "efficient", "fuel economy"]) or "മൈലേജ്" in text:
-        reqs["prefer_mileage"] = True
-
-    # Category / usage cues
-    if any(k in t for k in ["motorcycle", "bike", "two wheeler", "two-wheeler", "2w", "ബൈക്ക്"]):
-        reqs["category"] = "2W"
-    elif any(k in t for k in ["car", "suv", "hatchback", "sedan", "family car", "കാർ"]):
-        reqs["category"] = "4W"
-
-    if "family" in t or "കുടുംബം" in text:
-        reqs["family_use"] = True
-
-    km_match = re.search(r"([0-9]+(?:\.[0-9]+)?)\s*(?:km|kms|kilometres?|kilometers?|കിലോമീറ്റർ)\s*(?:a\s*day|per\s*day|every\s*day|daily)?", t)
-    if km_match:
-        reqs["daily_km"] = float(km_match.group(1))
-
-    # Finance parameter extraction ("3 lakh down payment for 5 years", "three lakh down payment")
-    word_nums = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "ten": 10}
-    dp_match = re.search(
-        r"([0-9]+(?:\.[0-9]+)?|one|two|three|four|five|six|seven|ten)\s*(?:lakh|lakhs|lac|l|ലക്ഷം)\s*(?:down\s*payment|dp)?",
-        t,
-    )
-    if dp_match and ("down" in t or "payment" in t or "ഡൗൺ" in text):
-        raw = dp_match.group(1)
-        val = float(word_nums.get(raw, raw)) * 100000.0
-        reqs["down_payment"] = val
-
-    yr_match = re.search(r"([0-9]+|one|two|three|four|five|six|seven)\s*(?:years?|yrs?|വർഷം)", t)
-    if yr_match:
-        raw_y = yr_match.group(1)
-        reqs["tenure_months"] = int(word_nums.get(raw_y, raw_y)) * 12
-
-    return reqs
 
 
 def _classify_intent(text: str) -> str:
@@ -107,27 +34,12 @@ def _classify_intent(text: str) -> str:
         return "ownership_support"
     if any(k in t for k in ["human", "advisor", "agent", "representative", "manager", "call me", "talk to someone", "staff"]):
         return "human_handoff"
-    if any(k in t for k in ["emi", "loan", "finance", "on-road", "on road", "down payment", "installment", "ഇഎംഐ", "ലോൺ"]):
-        return "finance"
-    if any(k in t for k in ["compare", " vs ", "versus", "difference", "താരതമ്യം"]):
-        return "vehicle_comparison"
     if any(k in t for k in ["quote", "callback", "contact me", "buy within", "lead"]):
         return "lead_qualification"
-    if any(k in t for k in ["should i buy", "worth it", "pros and cons", "suitable", "recommend between", "advice"]):
-        return "customer_advocacy"
-    if any(k in t for k in ["under", "below", "budget", "looking for", "need an", "need a", "show me", "find", "recommend a", "daily commut", "automatic", "ഓട്ടോമാറ്റിക്", "വേണം", "താഴെ"]):
-        return "vehicle_discovery"
-    if any(k in t for k in ["price", "mileage", "range", "ncap", "safety", "boot", "specs", "feature", "creta", "nexon", "xuv700", "punch", "vitara", "വില", "മൈലേജ്"]):
-        return "vehicle_knowledge"
-    return "general"
+    return "vehicle_discovery"
 
 
 class AWYOrchestrator:
-    """
-    Real LangGraph multi-agent orchestrator coordinating 10 specialist nodes
-    via the typed, permission-checked ToolExecutor.
-    """
-
     def __init__(self):
         self._memory_saver = MemorySaver()
 
@@ -147,48 +59,23 @@ class AWYOrchestrator:
             text = state.get("user_input", "")
             intent = _classify_intent(text)
             prior = state.get("customer_requirements") or {}
-            t = text.lower()
-            explicit_matches = bool(re.search(r"\b(show|list|find) (?:me )?(?:matching vehicles|matches|matching cars)\b", t))
-            if explicit_matches and intent in {"vehicle_discovery", "general", "vehicle_knowledge", "finance"}:
-                intent = "vehicle_discovery"
-            elif intent in {"general", "vehicle_discovery", "finance", "customer_advocacy", "vehicle_knowledge"}:
-                selected = state.get("selected_vehicles")
-                specific = (
-                    (intent == "finance" and selected and re.search(r"calculate|estimate|on.road", t))
-                    or (intent == "customer_advocacy" and selected)
-                    or (intent == "vehicle_knowledge" and re.search(r"creta|nexon|xuv700|punch|vitara", t))
-                )
-                if not specific:
-                    reqs = discovery.collect(text, prior)
-                    ml = _is_malayalam(text, state.get("language", "en"))
-                    reply = discovery.respond(reqs, ml)
-                    if re.search(r"\b(web search|search (?:the )?(?:web|internet|online)|google it|look online)\b", t):
-                        reply = ("ലൈവ് വെബ് തിരയൽ ലഭ്യമല്ല. " if ml else "Live web search isn't available here. ") + reply
-                    return {
-                        "step_count": step, "current_intent": "vehicle_discovery",
-                        "customer_requirements": reqs, "budget": reqs.get("max_price"),
-                        "active_agent": "vehicle_discovery", "route_target": "verification_handoff",
-                        "selected_vehicles": [], "final_response": reply,
-                    }
-            reqs = _extract_requirements(text, prior) if intent in {"vehicle_discovery", "finance"} else prior
             if intent == "vehicle_discovery":
-                reqs = {k: v for k, v in reqs.items() if v != "Open"}
-            budget = reqs.get("max_price") or state.get("budget")
-
-            route_map = {
-                "vehicle_discovery": "vehicle_discovery",
-                "vehicle_comparison": "vehicle_knowledge",
-                "vehicle_knowledge": "vehicle_knowledge",
-                "finance": "finance",
-                "lead_qualification": "lead_qualification",
-                "appointment_coordination": "appointment_coordination",
-                "customer_advocacy": "customer_advocacy",
-                "ownership_support": "ownership_support",
-                "customer_resolution": "customer_resolution",
-                "human_handoff": "verification_handoff",
-                "general": "vehicle_knowledge",
-            }
-            target = route_map.get(intent, "vehicle_knowledge")
+                ml = _is_malayalam(text, state.get("language", "en"))
+                reqs = dict(prior)
+                if discovery.is_fact_question(text):
+                    reply = await voice_service.answer_automotive_fact(text, ml)
+                else:
+                    reqs = discovery.collect(text, prior)
+                    reply = discovery.respond(reqs, ml)
+                return {
+                    "step_count": step, "current_intent": intent,
+                    "customer_requirements": reqs, "budget": reqs.get("max_price"),
+                    "active_agent": intent, "route_target": "verification_handoff",
+                    "final_response": reply,
+                }
+            reqs = prior
+            budget = reqs.get("max_price")
+            target = "verification_handoff" if intent == "human_handoff" else intent
             return {
                 "step_count": step,
                 "current_intent": intent,
@@ -199,149 +86,8 @@ class AWYOrchestrator:
                 "needs_handoff": intent == "human_handoff",
             }
 
-        async def vehicle_discovery_node(state: AWYGraphState) -> Dict[str, Any]:
-            reqs = state.get("customer_requirements") or {}
-            tool_args: Dict[str, Any] = {
-                "dealership_id": state["dealership_id"],
-                "max_price": reqs.get("max_price"),
-                "min_price": reqs.get("min_price"),
-                "fuel_type": reqs.get("fuel_type"),
-                "body_type": reqs.get("body_type"),
-                "min_ncap": reqs.get("min_ncap"),
-                "category": reqs.get("category"),
-                "limit": 50,
-                "transmission": reqs.get("transmission"),
-                "min_seating": 5 if reqs.get("family_use") else None,
-            }
-            res = await tool_executor.execute(db, "search_vehicles", tool_args, ctx)
-            tool_results = list(state.get("tool_results") or [])
-            tool_results.append(res.model_dump())
-
-            candidates = (res.data or {}).get("vehicles", []) if res.status == "success" else []
-            exact_matches = list(candidates)
-
-            # Rank by NCAP safety + mileage/EV range (weight efficiency higher when daily commute is high)
-            daily_km = float(reqs.get("daily_km") or 0.0)
-            exact_matches.sort(
-                key=lambda v: (
-                    v.get("ncap_rating") or 0,
-                    (v.get("ev_range_km") or 0) / 15.0 if daily_km >= 40 else 0,
-                    v.get("mileage_kpl") or (v.get("ev_range_km") or 0) / 20.0,
-                ),
-                reverse=True,
-            )
-
-            advocacy_notes = list(state.get("advocacy_notes") or [])
-            if daily_km >= 35 and exact_matches:
-                monthly_km = round(daily_km * 26)
-                advocacy_notes.append(
-                    f"For ~{int(daily_km)} km/day (~{monthly_km:,} km/month), compare running-cost efficiency: "
-                    "EV or strong-hybrid/high-mileage trims reduce monthly fuel spend compared to heavier turbo-petrol options."
-                )
-            if reqs.get("family_use") and exact_matches:
-                advocacy_notes.append(
-                    "Prioritizing 5-seat safety ratings, airbags, and automatic ease for daily family commuting; compare rear-seat comfort and service proximity rather than paying extra for cosmetic trim packages."
-                )
-
-            return {
-                "active_agent": "vehicle_discovery",
-                "selected_vehicles": exact_matches[:5],
-                "retrieved_evidence": [
-                    {
-                        "source": v.get("verified_source", "Catalog"),
-                        "vehicle_id": v["id"],
-                        "summary": sanitize_untrusted_text(f"{v['make']} {v['model']} {v['variant']}"),
-                    }
-                    for v in exact_matches[:5]
-                ],
-                "tool_results": tool_results,
-                "advocacy_notes": advocacy_notes,
-            }
-
-        async def vehicle_knowledge_node(state: AWYGraphState) -> Dict[str, Any]:
-            text = state.get("user_input", "")
-            selected = list(state.get("selected_vehicles") or [])
-            tool_results = list(state.get("tool_results") or [])
-
-            # If comparing previously referenced vehicles ("compare the first two vehicles")
-            if state.get("current_intent") == "vehicle_comparison" and len(selected) >= 2:
-                ids = [v["id"] for v in selected[:2]]
-                res = await tool_executor.execute(
-                    db,
-                    "compare_vehicles",
-                    {"vehicle_ids": ids, "dealership_id": state["dealership_id"]},
-                    ctx,
-                )
-                tool_results.append(res.model_dump())
-                compared = (res.data or {}).get("vehicles", selected[:2]) if res.status == "success" else selected[:2]
-                return {
-                    "active_agent": "vehicle_knowledge",
-                    "selected_vehicles": compared,
-                    "tool_results": tool_results,
-                }
-
-            # Otherwise look up matching vehicles from authoritative catalog
-            all_rows = await catalog_service.list_vehicles(db, dealership_id=state["dealership_id"], limit=50)
-            t = text.lower()
-            matched = [
-                v for v in all_rows
-                if v["model"].lower() in t or f"{v['make']} {v['model']}".lower() in t
-            ]
-            if state.get("current_intent") == "vehicle_comparison" and len(matched) < 2:
-                return {"active_agent": "vehicle_knowledge", "selected_vehicles": [], "tool_results": tool_results}
-            if matched:
-                selected = matched[:3]
-                res = await tool_executor.execute(
-                    db,
-                    "get_vehicle_details",
-                    {"vehicle_id": selected[0]["id"], "dealership_id": state["dealership_id"]},
-                    ctx,
-                )
-                tool_results.append(res.model_dump())
-
-            return {
-                "active_agent": "vehicle_knowledge",
-                "selected_vehicles": selected,
-                "tool_results": tool_results,
-            }
-
-        async def finance_node(state: AWYGraphState) -> Dict[str, Any]:
-            reqs = state.get("customer_requirements") or {}
-            selected = list(state.get("selected_vehicles") or [])
-            tool_results = list(state.get("tool_results") or [])
-
-            down_payment = float(reqs.get("down_payment") or 0)
-            tenure_months = int(reqs.get("tenure_months") or 60)
-            estimates: List[Dict[str, Any]] = []
-
-            for veh in selected[:2]:
-                res = await tool_executor.execute(
-                    db,
-                    "generate_finance_estimate",
-                    {
-                        "vehicle_id": veh["id"],
-                        "state_code": "KL",
-                        "down_payment": down_payment,
-                        "tenure_months": tenure_months,
-                        "annual_interest_rate": reqs.get("rate", 9.5),
-                        "dealership_id": state["dealership_id"],
-                    },
-                    ctx,
-                )
-                tool_results.append(res.model_dump())
-                if res.status == "success" and res.data:
-                    estimates.append(res.data)
-
-            return {
-                "active_agent": "finance",
-                "selected_vehicles": selected,
-                "retrieved_evidence": estimates,
-                "tool_results": tool_results,
-            }
-
         async def lead_qualification_node(state: AWYGraphState) -> Dict[str, Any]:
             reqs = state.get("customer_requirements") or {}
-            selected = list(state.get("selected_vehicles") or [])
             profile = state.get("customer_profile") or {}
             tool_results = list(state.get("tool_results") or [])
 
@@ -350,9 +96,6 @@ class AWYOrchestrator:
             if state.get("budget") or reqs.get("max_price"):
                 score += 20
                 reasons.append("budget specified")
-            if selected:
-                score += 20
-                reasons.append("vehicle selected")
             if profile.get("timeline"):
                 score += 15
                 reasons.append(f"timeline={profile['timeline']}")
@@ -360,20 +103,19 @@ class AWYOrchestrator:
                 score += 10
                 reasons.append("consented contact details provided")
 
-            if state.get("consent_given") and profile.get("name") and profile.get("phone") and selected:
+            if state.get("consent_given") and profile.get("name") and profile.get("phone") and profile.get("on_road_price"):
                 res = await tool_executor.execute(
                     db,
                     "create_or_update_lead",
                     {
-                        "variant_id": selected[0]["id"],
                         "user_name": profile["name"],
                         "user_email": profile.get("email", "customer@example.com"),
                         "user_phone": profile["phone"],
                         "state_code": "KL",
                         "dealership_id": state["dealership_id"],
-                        "computed_on_road_price": selected[0]["ex_showroom_price"] * 1.15,
+                        "computed_on_road_price": profile["on_road_price"],
                         "consent_given": True,
-                        "vehicle_name": f"{selected[0]['make']} {selected[0]['model']}",
+                        "vehicle_name": profile.get("vehicle_name"),
                         "qualification_score": score,
                         "qualification_reason": ", ".join(reasons),
                         "budget_inr": state.get("budget"),
@@ -390,16 +132,15 @@ class AWYOrchestrator:
 
         async def appointment_coordination_node(state: AWYGraphState) -> Dict[str, Any]:
             apt_req = state.get("appointment_request") or {}
-            selected = list(state.get("selected_vehicles") or [])
             tool_results = list(state.get("tool_results") or [])
             text_low = (state.get("user_input") or "").lower()
             is_service = apt_req.get("appointment_type") == "service" or "service" in text_low
 
-            vehicle_label = apt_req.get("vehicle_model") or apt_req.get("vehicle_label") or (
-                f"{selected[0]['make']} {selected[0]['model']}" if selected else "Tata Nexon"
-            )
-            pref_date = apt_req.get("preferred_date", "2027-02-20")
-            pref_slot = apt_req.get("preferred_time_slot", "11:00 AM")
+            vehicle_label = apt_req.get("vehicle_model") or apt_req.get("vehicle_label")
+            pref_date = apt_req.get("preferred_date")
+            pref_slot = apt_req.get("preferred_time_slot")
+            if not (vehicle_label and pref_date and pref_slot):
+                return {"active_agent": "appointment_coordination", "tool_results": []}
 
             if is_service:
                 if state.get("consent_given") and apt_req.get("customer_name") and apt_req.get("customer_phone"):
@@ -463,41 +204,6 @@ class AWYOrchestrator:
             return {
                 "active_agent": "appointment_coordination",
                 "tool_results": tool_results,
-            }
-
-        async def customer_advocacy_node(state: AWYGraphState) -> Dict[str, Any]:
-            reqs = state.get("customer_requirements") or {}
-            selected = list(state.get("selected_vehicles") or [])
-            daily_km = float(reqs.get("daily_km") or 0.0)
-            notes = []
-            if daily_km > 0:
-                notes.append(
-                    f"Commute suitability check (~{int(daily_km)} km/day, ~{int(daily_km * 26):,} km/month): "
-                    "EV or high-efficiency petrol/hybrid trims typically save operating cost over high-trim turbo accessories."
-                )
-            for v in selected[:2]:
-                pros = []
-                cons = []
-                if (v.get("ncap_rating") or 0) >= 5:
-                    pros.append("5-star NCAP safety")
-                if v.get("mileage_kpl") and v["mileage_kpl"] >= 20:
-                    pros.append(f"strong fuel economy ({v['mileage_kpl']} km/l)")
-                if v.get("ev_range_km"):
-                    pros.append(f"{v['ev_range_km']} km EV range")
-                    cons.append("requires home/public charging access")
-                if (v.get("airbags_count") or 0) < 6:
-                    cons.append(f"only {v.get('airbags_count', 2)} airbags")
-                notes.append(
-                    f"{v['make']} {v['model']}: Pros ({', '.join(pros) or 'balanced package'}); "
-                    f"Considerations ({', '.join(cons) or 'verify variant features in person'})."
-                )
-            notes.append(
-                "Advocacy disclosure: recommendations weigh safety, operating cost, and needs over dealer margin incentives."
-            )
-            return {
-                "active_agent": "customer_advocacy",
-                "selected_vehicles": selected,
-                "advocacy_notes": notes,
             }
 
         async def ownership_support_node(state: AWYGraphState) -> Dict[str, Any]:
@@ -620,7 +326,6 @@ class AWYOrchestrator:
         async def verification_handoff_node(state: AWYGraphState) -> Dict[str, Any]:
             ml = _is_malayalam(state.get("user_input", ""), state.get("language", "en"))
             intent = state.get("current_intent", "general")
-            selected = state.get("selected_vehicles") or []
             evidence = state.get("retrieved_evidence") or []
             tool_results = list(state.get("tool_results") or [])
             advocacy = state.get("advocacy_notes") or []
@@ -655,42 +360,6 @@ class AWYOrchestrator:
 
             if intent == "vehicle_discovery" and state.get("final_response"):
                 return {"execution_status": "completed"}
-            if intent == "vehicle_discovery":
-                if not selected:
-                    msg = (
-                        "ക്ഷമിക്കണം, നിങ്ങൾ നൽകിയ നിബന്ധനകൾക്ക് അനുയോജ്യമായ വാഹനങ്ങൾ നിലവിലെ കാറ്റലോഗിൽ കണ്ടെത്താനായില്ല. ബജറ്റ് അല്ലെങ്കിൽ ട്രാൻസ്മിഷൻ ക്രമീകരിച്ച് വീണ്ടും ശ്രമിക്കാം."
-                        if ml
-                        else "I could not find vehicles matching every mandatory constraint in the current catalog. Let me know if you would like to relax the budget or transmission filter."
-                    )
-                else:
-                    names = ", ".join(
-                        f"{v['make']} {v['model']} {v['variant']} (₹{v['ex_showroom_price']/100000:.2f} Lakh, {v['transmission']}, {str(v['ncap_rating']) + '-Star NCAP' if v.get('ncap_rating') is not None else 'NCAP unavailable'})"
-                        for v in selected[:3]
-                    )
-                    adv_suffix = (" " + " ".join(advocacy)) if advocacy else ""
-                    msg = (
-                        f"നിങ്ങളുടെ ആവശ്യങ്ങൾക്ക് അനുയോജ്യമായ വെരിഫൈഡ് വാഹനങ്ങൾ: {names}.{adv_suffix}"
-                        if ml
-                        else f"Based on your constraints, here are the verified matching vehicles: {names}.{adv_suffix}"
-                    )
-            elif intent == "vehicle_comparison" and len(selected) >= 2:
-                v1, v2 = selected[0], selected[1]
-                msg = (
-                    f"{v1['make']} {v1['model']} (₹{v1['ex_showroom_price']/100000:.2f} Lakh, {v1.get('ncap_rating', 'N/A')}-Star NCAP) vs "
-                    f"{v2['make']} {v2['model']} (₹{v2['ex_showroom_price']/100000:.2f} Lakh, {v2.get('ncap_rating', 'N/A')}-Star NCAP)."
-                )
-            elif intent == "vehicle_comparison":
-                msg = "രണ്ട് മോഡലുകൾ പറയാമോ?" if ml else "Which two vehicles would you like to compare?"
-            elif intent == "finance" and evidence:
-                lines = []
-                for est in evidence:
-                    on_road = est.get("on_road_breakdown", {})
-                    emi = est.get("emi_summary", {})
-                    lines.append(
-                        f"{est.get('vehicle')}: indicative on-road ₹{on_road.get('total_on_road_price', 0):,.0f}, "
-                        f"estimated EMI ₹{emi.get('monthly_emi', 0):,.0f}/month ({emi.get('tenure_months')} months @ {emi.get('annual_interest_rate')}% p.a., indicative estimate only)"
-                    )
-                msg = " | ".join(lines)
             elif intent == "appointment_coordination":
                 srv_sub = next((t for t in tool_results if t["tool_name"] == "request_service_appointment" and t["status"] == "success"), None)
                 td_sub = next((t for t in tool_results if t["tool_name"] == "request_test_drive" and t["status"] == "success"), None)
@@ -708,7 +377,7 @@ class AWYOrchestrator:
                     )
                 else:
                     msg = (
-                        "I checked slot availability. To submit an appointment request, please share your name, phone number, preferred date/time, and confirm consent."
+                        "Use Test Drives or Ownership Support to enter the vehicle and choose a time. I’ll only submit a request with your consent."
                     )
             elif intent == "ownership_support" and evidence:
                 parts = []
@@ -748,17 +417,11 @@ class AWYOrchestrator:
                     )
             elif advocacy:
                 msg = " ".join(advocacy)
-            elif selected:
-                v = selected[0]
-                msg = (
-                    f"{v['make']} {v['model']} {v['variant']} ({v['fuel_type']}, {v['transmission']}) — "
-                    f"₹{v['ex_showroom_price']/100000:.2f} Lakh ex-showroom, {v.get('ncap_rating', 'N/A')}-Star NCAP."
-                )
             else:
                 msg = (
                     "നിങ്ങളുടെ വാഹന തിരയലോ EMI കണക്കുകൂട്ടലോ സർവീസ് സഹായമോ ഞാൻ ചെയ്യാം."
                     if ml
-                    else "I can help with vehicle discovery, advocacy comparisons, on-road/EMI estimates, test drives, service schedules, warranty coverage, or complaint resolution."
+                    else "I can help with purchase planning, on-road/EMI estimates, test drives, service schedules, warranty coverage, or complaint resolution."
                 )
 
             return {
@@ -769,12 +432,8 @@ class AWYOrchestrator:
 
         graph = StateGraph(AWYGraphState)
         graph.add_node("supervisor", supervisor_node)
-        graph.add_node("vehicle_discovery", vehicle_discovery_node)
-        graph.add_node("vehicle_knowledge", vehicle_knowledge_node)
-        graph.add_node("finance", finance_node)
         graph.add_node("lead_qualification", lead_qualification_node)
         graph.add_node("appointment_coordination", appointment_coordination_node)
-        graph.add_node("customer_advocacy", customer_advocacy_node)
         graph.add_node("ownership_support", ownership_support_node)
         graph.add_node("customer_resolution", customer_resolution_node)
         graph.add_node("verification_handoff", verification_handoff_node)
@@ -782,26 +441,18 @@ class AWYOrchestrator:
         graph.add_edge(START, "supervisor")
         graph.add_conditional_edges(
             "supervisor",
-            lambda s: s.get("route_target", "vehicle_knowledge"),
+            lambda s: s["route_target"],
             {
-                "vehicle_discovery": "vehicle_discovery",
-                "vehicle_knowledge": "vehicle_knowledge",
-                "finance": "finance",
                 "lead_qualification": "lead_qualification",
                 "appointment_coordination": "appointment_coordination",
-                "customer_advocacy": "customer_advocacy",
                 "ownership_support": "ownership_support",
                 "customer_resolution": "customer_resolution",
                 "verification_handoff": "verification_handoff",
             },
         )
         for node_name in (
-            "vehicle_discovery",
-            "vehicle_knowledge",
-            "finance",
             "lead_qualification",
             "appointment_coordination",
-            "customer_advocacy",
             "ownership_support",
             "customer_resolution",
         ):
@@ -862,7 +513,6 @@ class AWYOrchestrator:
             "user_input": user_input,
             "current_intent": prior.get("current_intent", "general"),
             "customer_requirements": prior.get("customer_requirements") or {},
-            "selected_vehicles": prior.get("selected_vehicles") or [],
             "budget": prior.get("budget"),
             "retrieved_evidence": [],
             "tool_results": [],
@@ -932,7 +582,6 @@ class AWYOrchestrator:
             "active_agent": run.active_agent,
             "status": run.status,
             "response_text": run.output_text,
-            "selected_vehicles": final_state.get("selected_vehicles") or [],
             "tool_results": final_state.get("tool_results") or [],
             "retrieved_evidence": final_state.get("retrieved_evidence") or [],
             "latency_ms": elapsed_ms,

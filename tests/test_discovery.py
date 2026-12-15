@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.catalog_service import catalog_service
+from app.services.voice_service import voice_service
 
 
 @pytest.mark.asyncio
@@ -8,7 +8,7 @@ async def test_voice_and_agent_share_a_plan_without_inventory(client, monkeypatc
     async def unexpected(*args, **kwargs):
         pytest.fail("Discovery must not search inventory")
 
-    monkeypatch.setattr(catalog_service, "list_vehicles", unexpected)
+    monkeypatch.setattr(voice_service, "answer_automotive_fact", unexpected)
     for index, (text, expected) in enumerate([
         ("Hello", "kind of vehicle"),
         ("SUV", "budget"),
@@ -26,14 +26,14 @@ async def test_voice_and_agent_share_a_plan_without_inventory(client, monkeypatc
         if index % 3 == 0:
             response = await client.post("/api/v1/agents/turn", json={"conversation_id": "buyer", "user_input": text})
             data = response.json()["data"]
-            assert not data["tool_results"] and not data["selected_vehicles"]
+            assert not data["tool_results"] and "selected_vehicles" not in data
         else:
             path = "text" if index % 3 == 1 else "agent-tool"
             response = await client.post(f"/api/v1/voice/{path}", json={
                 "session_id": "buyer", "text": text, "synthesize_audio": False,
             })
             data = response.json()["data"]
-            assert not data["tool_executed"] and not data["recommended_vehicles"]
+            assert not data["tool_executed"] and "recommended_vehicles" not in data
         reply = data["response_text"]
         assert expected in reply
         assert reply.count("?") == (1 if index < 9 else 0)
@@ -57,7 +57,7 @@ async def test_combined_answers_invalid_tenure_and_session_isolation(client):
     reply = await ask("60 months")
     assert "₹1,000,000" in reply and "₹20,758.36" in reply
     assert "highway" in await ask("Actually highway driving and pay in full")
-    assert "Live web search" in await ask("Search the web for prices")
+    assert "Live web search" in await ask("Search the web for current petrol prices?")
 
 
 @pytest.mark.asyncio
@@ -87,3 +87,37 @@ def test_percent_down_and_monthly_cap_are_not_interest_or_price():
     assert req["down_payment"] == 200000
     assert req["monthly_limit"] == 18000
     assert "₹16,606.68" in respond(req)
+
+
+@pytest.mark.asyncio
+async def test_background_fact_lookup_is_isolated_and_preserves_preferences(client, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    response = SimpleNamespace(text="The published range is indicative.", candidates=[
+        SimpleNamespace(grounding_metadata=SimpleNamespace(grounding_chunks=[object()]))
+    ])
+    generate = AsyncMock(return_value=response)
+    provider = SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate)))
+    monkeypatch.setattr(voice_service, "gemini_client", provider)
+
+    async def ask(text):
+        res = await client.post("/api/v1/voice/text", json={
+            "session_id": "facts", "text": text, "synthesize_audio": False,
+        })
+        assert res.status_code == 200
+        return res.json()["data"]["response_text"]
+
+    assert "fuel" in await ask("Automatic SUV under 15 lakh")
+    assert "fuel" in await ask("Show matching vehicles")
+    assert "fuel" in await ask("Search the web for sports scores")
+    assert "fuel" in await ask("What is the price of bitcoin?")
+    generate.assert_not_called()
+    question = "What is the EV range of the Nexon?"
+    assert await ask(question) == response.text
+    generate.assert_awaited_once()
+    assert generate.call_args.kwargs["contents"] == question
+    assert generate.call_args.kwargs["config"].tools[0].google_search is not None
+    response.candidates[0].grounding_metadata = None
+    assert "couldn't verify" in await ask(question)
+    assert "use it" in await ask("Petrol")

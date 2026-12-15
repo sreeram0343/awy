@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.agent_ops import ApprovalRequest, AuditLog, CustomerFeedback, ToolExecutionRecord
 from app.models.operations import FollowUpTask
 from app.schemas.lead import LeadCreate
-from app.services.catalog_service import catalog_service
 from app.services.crm_service import crm_service
 from app.services.financial.emi_engine import emi_engine
 from app.services.financial.on_road_price_engine import on_road_price_engine
@@ -20,16 +19,13 @@ from app.services.memory_service import memory_service
 from app.services.ownership_service import ownership_service
 from app.tools.schemas import (
     CancelTestDriveInput,
-    CompareVehiclesInput,
     CreateComplaintInput,
     CustomerPreferencesReadInput,
     CustomerPreferencesUpdateInput,
-    DealershipInventoryInput,
     EMIToolInput,
     FinanceEstimateInput,
     FollowUpTaskInput,
     GetComplaintStatusInput,
-    GetVehicleDetailsInput,
     HumanHandoffInput,
     LeadStatusInput,
     LeadWriteInput,
@@ -38,12 +34,10 @@ from app.tools.schemas import (
     RequestServiceAppointmentInput,
     RequestTestDriveInput,
     RescheduleTestDriveInput,
-    SearchVehiclesInput,
     ServiceScheduleInput,
     TestDriveAvailabilityInput,
     ToolMetadata,
     ToolResult,
-    VehicleAvailabilityInput,
     WarrantyInfoInput,
 )
 
@@ -274,55 +268,6 @@ class ToolExecutor:
 
 # --- Tool Handlers ---
 
-async def _h_search_vehicles(db: AsyncSession, args: SearchVehiclesInput, _ctx: ExecutionContext) -> Dict[str, Any]:
-    rows = await catalog_service.list_vehicles(
-        db=db,
-        query=args.query,
-        make=args.make,
-        category=args.category,
-        body_type=args.body_type,
-        min_seating=args.min_seating,
-        fuel_type=args.fuel_type,
-        transmission=args.transmission,
-        min_price=args.min_price,
-        max_price=args.max_price,
-        min_ncap=args.min_ncap,
-        dealership_id=args.dealership_id,
-        limit=args.limit,
-    )
-    return {"count": len(rows), "vehicles": rows}
-
-
-async def _h_get_vehicle_details(db: AsyncSession, args: GetVehicleDetailsInput, _ctx: ExecutionContext) -> Dict[str, Any]:
-    row = await catalog_service.get_vehicle_by_id(db, args.vehicle_id, dealership_id=args.dealership_id)
-    if row is None:
-        raise ValueError(f"Vehicle '{args.vehicle_id}' not found")
-    return {"vehicle": row}
-
-
-async def _h_compare_vehicles(db: AsyncSession, args: CompareVehiclesInput, _ctx: ExecutionContext) -> Dict[str, Any]:
-    rows = await catalog_service.compare_vehicles(db, args.vehicle_ids, dealership_id=args.dealership_id)
-    return {"count": len(rows), "vehicles": rows}
-
-
-async def _h_get_dealership_inventory(db: AsyncSession, args: DealershipInventoryInput, _ctx: ExecutionContext) -> Dict[str, Any]:
-    rows = await catalog_service.list_vehicles(
-        db=db, dealership_id=args.dealership_id, fuel_type=args.fuel_type, limit=args.limit
-    )
-    return {"dealership_id": args.dealership_id, "count": len(rows), "inventory": rows}
-
-
-async def _h_get_vehicle_availability(db: AsyncSession, args: VehicleAvailabilityInput, _ctx: ExecutionContext) -> Dict[str, Any]:
-    row = await catalog_service.get_vehicle_by_id(db, args.vehicle_id, dealership_id=args.dealership_id)
-    if row is None:
-        raise ValueError(f"Vehicle '{args.vehicle_id}' not found")
-    return {
-        "vehicle_id": row["id"],
-        "stock_count": row.get("stock_count", 0),
-        "availability_status": row.get("availability_status", "unknown"),
-    }
-
-
 async def _h_calc_on_road_price(_db: AsyncSession, args: OnRoadPriceToolInput, _ctx: ExecutionContext) -> Dict[str, Any]:
     return on_road_price_engine.calculate_on_road_price(
         state_code=args.state_code,
@@ -348,19 +293,6 @@ async def _h_generate_finance_estimate(db: AsyncSession, args: FinanceEstimateIn
     ex_price = args.ex_showroom_price
     category = args.category
     fuel_type = args.fuel_type
-    vehicle_label = "Selected Vehicle"
-
-    if args.vehicle_id:
-        veh = await catalog_service.get_vehicle_by_id(db, args.vehicle_id, dealership_id=args.dealership_id)
-        if veh:
-            ex_price = veh["ex_showroom_price"]
-            category = "2W" if veh.get("category") == "2W" else "4W"
-            fuel_type = "EV" if veh.get("fuel_type") in {"Electric", "EV"} else veh.get("fuel_type", "Petrol")
-            vehicle_label = f"{veh['make']} {veh['model']} ({veh['variant']})"
-
-    if not ex_price:
-        raise ValueError("Either valid vehicle_id or ex_showroom_price is required")
-
     on_road = on_road_price_engine.calculate_on_road_price(
         state_code=args.state_code,
         category=category,
@@ -376,7 +308,6 @@ async def _h_generate_finance_estimate(db: AsyncSession, args: FinanceEstimateIn
         include_schedule=False,
     )
     return {
-        "vehicle": vehicle_label,
         "indicative_only": True,
         "on_road_breakdown": on_road,
         "emi_summary": emi,
@@ -409,7 +340,6 @@ async def _h_update_customer_preferences(db: AsyncSession, args: CustomerPrefere
 
 async def _h_create_or_update_lead(db: AsyncSession, args: LeadWriteInput, _ctx: ExecutionContext) -> Dict[str, Any]:
     req = LeadCreate(
-        variant_id=uuid.UUID(args.variant_id),
         user_name=args.user_name,
         user_email=args.user_email,
         user_phone=args.user_phone,
@@ -642,12 +572,6 @@ async def _h_get_complaint_status(db: AsyncSession, args: GetComplaintStatusInpu
 def build_default_registry() -> ToolRegistry:
     reg = ToolRegistry()
     specs = [
-        (ToolMetadata(name="search_vehicles", description="Deterministic filter & search over verified catalog", required_permission="public", access_mode="read", max_retries=1), SearchVehiclesInput, _h_search_vehicles),
-        (ToolMetadata(name="get_vehicle_details", description="Retrieve full specs for a vehicle/variant", required_permission="public", access_mode="read", max_retries=1), GetVehicleDetailsInput, _h_get_vehicle_details),
-        (ToolMetadata(name="compare_vehicles", description="Compare two or more vehicles side-by-side", required_permission="public", access_mode="read", max_retries=1), CompareVehiclesInput, _h_compare_vehicles),
-        (ToolMetadata(name="get_dealership_inventory", description="Inspect dealership-scoped stock and catalog", required_permission="public", access_mode="read", max_retries=1), DealershipInventoryInput, _h_get_dealership_inventory),
-        (ToolMetadata(name="check_inventory", description="Check dealership-scoped stock and catalog availability", required_permission="public", access_mode="read", max_retries=1), DealershipInventoryInput, _h_get_dealership_inventory),
-        (ToolMetadata(name="get_vehicle_availability", description="Check stock status for a vehicle variant", required_permission="public", access_mode="read", max_retries=1), VehicleAvailabilityInput, _h_get_vehicle_availability),
         (ToolMetadata(name="calculate_on_road_price", description="Deterministic state-wise on-road price breakdown", required_permission="public", access_mode="read"), OnRoadPriceToolInput, _h_calc_on_road_price),
         (ToolMetadata(name="calculate_emi", description="Deterministic reducing-balance EMI calculation", required_permission="public", access_mode="read"), EMIToolInput, _h_calc_emi),
         (ToolMetadata(name="generate_finance_estimate", description="Combined indicative on-road + EMI estimate", required_permission="public", access_mode="read"), FinanceEstimateInput, _h_generate_finance_estimate),

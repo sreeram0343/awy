@@ -15,10 +15,10 @@ AWY is exclusively an automotive customer advocacy and dealership operations pla
 ### Full Customer Lifecycle Capabilities
 
 1. **Customer Advocacy & Vehicle Discovery**
-   - Hybrid retrieval combining FastEmbed (`BAAI/bge-small-en-v1.5`), BM25, Reciprocal Rank Fusion (RRF), and SQL hard filters over 20 seeded Indian cars and motorcycles.
-   - Daily-commute & lifestyle evaluation (`customer_advocacy`, `daily_km` cost-suitability hints, pros/cons, and commercial neutrality disclosure).
-2. **Comparison & Deterministic Finance**
-   - Side-by-side verified specification comparison (`Compare`) and backend-computed Kerala/Karnataka/Tamil Nadu/Maharashtra/Delhi on-road price, insurance, and EMI schedules (`POST /api/v1/calculate/on-road-price`, `POST /api/v1/calculate/emi`).
+   - Ask for preferences one question at a time and use SQL checkpoints to remember the answers.
+   - Check current automotive facts in the background only for relevant questions.
+2. **Payment planning**
+   - Ask whether the buyer will pay in full or finance the purchase. For a loan, estimate monthly payments and compare them to the buyer’s comfort limit.
 3. **Consented Leads & Test-Drive Coordination**
    - Explicit customer consent checks (`POST /api/v1/leads/dispatch`, `POST /api/v1/leads/appointments/request`) entering `requested` / `pending_confirmation` status without auto-confirming showroom slots.
 4. **Post-Purchase Ownership, Service & Warranty (`My Vehicles` & `Ownership Support`)**
@@ -35,5 +35,5 @@ AWY is exclusively an automotive customer advocacy and dealership operations pla
 | Route | Experience | Navigation Items |
 | --- | --- | --- |
 | `/` | Public Website | Customer workflows, bilingual advocacy overview, dealership operations, DPDP privacy principles |
-| `/assistant` | Customer Workspace | `AI Assistant`, `Explore Vehicles`, `Compare`, `Finance & EMI`, `Test Drives`, `My Vehicles`, `Ownership Support`, `History`, `Preferences & Privacy` |
-| `/staff` | Dealership Workspace | `Overview`, `Customers`, `Leads`, `Inventory`, `Appointments`, `Service Requests`, `Customer Complaints`, `Follow-ups`, `Customer Intelligence`, `Agent Evaluation`, `Analytics`, `Administration` |
+| `/assistant` | Customer Workspace | `AI Assistant`, `Finance & EMI`, `Test Drives`, `My Vehicles`, `Ownership Support`, `History`, `Preferences & Privacy` |
+| `/staff` | Dealership Workspace | `Overview`, `Customers`, `Leads`, `Appointments`, `Service Requests`, `Customer Complaints`, `Follow-ups`, `Customer Intelligence`, `Agent Evaluation`, `Analytics`, `Administration` |

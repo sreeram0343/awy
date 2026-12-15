@@ -8,7 +8,7 @@
 2. **Purchase planning**
    - AWY asks about body style, on-road budget, fuel, transmission, usage and payment preference. It remembers answers across turns and skips details already supplied.
    - Full payment skips financing. For EMI, AWY asks for a down payment, monthly comfort limit and tenure. The estimate uses the budget less the down payment and assumes 9.5% annually unless a rate is supplied.
-   - Ask for specific model details or say “show matching vehicles” to check dealership records. Live web search is unavailable. The Compare and Test Drives views load vehicle options when opened.
+   - Specific automotive questions can trigger a background fact check when Gemini is configured. Customers enter a model name directly for test drives.
 
 3. **Consented Test Drive Request (`Test Drives`)**
    - Buyer checks showroom availability and submits `POST /api/v1/leads/appointments/request` with explicit consent; request awaits dealership manager confirmation.
@@ -30,8 +30,8 @@
 
 1. **Authenticated Sign In (`GET /api/v1/leads/access`)**
    - Staff enters dealership bearer token stored strictly in `sessionStorage` during active session.
-2. **Customers, Leads, Inventory & Test Drives (`Overview`, `Customers`, `Leads`, `Inventory`, `Appointments`)**
-   - Staff views live SQL metrics, customer ownership counts, lead pipeline updates, vehicle inventory CRUD (`VehicleAdminModal`), and test-drive approvals.
+2. **Customers, Leads, & Test Drives (`Overview`, `Customers`, `Leads`, `Appointments`)**
+   - Staff views live SQL metrics, customer ownership counts, lead pipeline updates, and test-drive approvals.
 3. **Service Requests & Complaints (`Service Requests`, `Customer Complaints`, `Follow-ups`)**
    - Service advisors/managers confirm, transition `in_service` -> `completed`, or cancel workshop slots; managers investigate, escalate, resolve, or close customer complaints with resolution summaries.
 4. **Customer Intelligence, Regression Benchmarks & Governance (`Customer Intelligence`, `Agent Evaluation`, `Analytics`, `Administration`)**

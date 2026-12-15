@@ -53,7 +53,6 @@ class VoiceTextResponse(BaseModel):
     provider_status: Optional[str] = None
     error_detail: Optional[str] = None
     language: str
-    recommended_vehicles: Optional[List[Dict[str, Any]]] = None
     state: str = "idle"
     tool_executed: Optional[ToolExecutionTrace] = None
     session_memory: Optional[Dict[str, Any]] = None

@@ -602,8 +602,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           </h1>
           <p className="mt-1.5 text-sm text-slate-600">
             {language === "ml"
-              ? "വാഹന തിരയൽ, താരതമ്യം, EMI, ടെസ്റ്റ് ഡ്രൈവ്, സർവീസ് ഷെഡ്യൂൾ, വാറന്റി, പരാതി പരിഹാരം എന്നിവയ്ക്കായി ചോദിക്കൂ."
-              : "With you, beyond the purchase — vehicle advocacy, verified comparisons, finance, service schedules, warranty, and support."}
+              ? "വാഹന ആവശ്യങ്ങൾ, ബജറ്റ്, EMI, ടെസ്റ്റ് ഡ്രൈവ്, സർവീസ് ഷെഡ്യൂൾ, വാറന്റി, പരാതി പരിഹാരം എന്നിവയ്ക്കായി ചോദിക്കൂ."
+              : "With you, beyond the purchase — vehicle advocacy, finance, service schedules, warranty, and support."}
           </p>
         </div>
 
@@ -757,7 +757,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             placeholder={
               language === "ml"
                 ? "വാഹനങ്ങൾ, വില, EMI അല്ലെങ്കിൽ ടെസ്റ്റ് ഡ്രൈവ് ചോദിക്കൂ..."
-                : "Ask about SUVs, motorcycles, on-road pricing, EMI, or a test drive..."
+                : "Tell me about your travel needs or budget..."
             }
             className="min-w-[180px] flex-1 px-2 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
           />
@@ -778,17 +778,17 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               type="button"
               onClick={() => void startVoiceCapture()}
               aria-label="Speak to AWY"
-              className="inline-flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700"
+              className="order-first inline-flex items-center gap-2 rounded-full bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
             >
               <VoiceIcon className="h-4 w-4" />
-              <span>Voice</span>
+              <span>{language === "ml" ? "സംസാരിക്കാം" : "Talk to AWY"}</span>
             </button>
           )}
 
           <button
             type="submit"
             disabled={!inputText.trim() || voiceState === "Processing"}
-            className="inline-flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+            className="inline-flex items-center space-x-1.5 rounded-xl bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-50"
           >
             <span>Send</span>
             <SendIcon className="h-3.5 w-3.5" />

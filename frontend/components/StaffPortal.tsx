@@ -4,15 +4,12 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { API_V1_BASE } from "../lib/api";
 import { AwyLogoMark, ShieldIcon } from "./AwyIcons";
-import type { Vehicle } from "../lib/vehicle";
-import { VehicleAdminModal } from "./VehicleAdminModal";
 import { AnalyticsView } from "./AnalyticsView";
 
 type StaffTab =
   | "overview"
   | "customers"
   | "leads"
-  | "inventory"
   | "appointments"
   | "service_requests"
   | "complaints"
@@ -172,7 +169,6 @@ interface ProposalRow {
 interface DiagnosticsPayload {
   environment: string;
   database_engine: string;
-  qdrant_target: string;
   services: {
     gemini_llm: { provider: string };
     elevenlabs_voice: { configured: boolean };
@@ -217,7 +213,6 @@ export function StaffPortal() {
   const [overview, setOverview] = useState<OverviewMetrics | null>(null);
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
   const [leads, setLeads] = useState<LeadRow[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [appointments, setAppointments] = useState<AppointmentRow[]>([]);
   const [serviceRequests, setServiceRequests] = useState<ServiceRequestRow[]>([]);
   const [complaints, setComplaints] = useState<ComplaintRow[]>([]);
@@ -232,9 +227,6 @@ export function StaffPortal() {
   const [readyStatus, setReadyStatus] = useState<string | null>(null);
 
   const [leadFilter, setLeadFilter] = useState<string>("all");
-  const [inventorySearch, setInventorySearch] = useState("");
-  const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
-  const [vehicleToEdit, setVehicleToEdit] = useState<Vehicle | null>(null);
 
   const verifyAndSetSession = useCallback(async (candidateToken: string) => {
     setSigningIn(true);
@@ -271,7 +263,6 @@ export function StaffPortal() {
         ovRes,
         custRes,
         leadsRes,
-        vehRes,
         aptsRes,
         srvRes,
         compRes,
@@ -286,7 +277,6 @@ export function StaffPortal() {
         staffFetch<OverviewMetrics>("/operations/overview", activeToken),
         staffFetch<CustomerRow[]>("/ownership/staff/customers", activeToken),
         staffFetch<LeadRow[]>("/leads", activeToken),
-        fetch(`${API_V1_BASE}/vehicles`).then((r) => r.json()),
         staffFetch<AppointmentRow[]>("/leads/appointments", activeToken),
         staffFetch<ServiceRequestRow[]>("/ownership/service-appointments", activeToken),
         staffFetch<ComplaintRow[]>("/complaints", activeToken),
@@ -301,7 +291,6 @@ export function StaffPortal() {
       setOverview(ovRes.data);
       setCustomers(custRes.data || []);
       setLeads(leadsRes.data || []);
-      setVehicles(vehRes.data || []);
       setAppointments(aptsRes.data || []);
       setServiceRequests(srvRes.data || []);
       setComplaints(compRes.data || []);
@@ -548,7 +537,6 @@ export function StaffPortal() {
     { id: "overview", label: "Overview" },
     { id: "customers", label: "Customers" },
     { id: "leads", label: "Leads" },
-    { id: "inventory", label: "Inventory" },
     { id: "appointments", label: "Appointments" },
     { id: "service_requests", label: "Service Requests" },
     { id: "complaints", label: "Customer Complaints" },
@@ -561,9 +549,6 @@ export function StaffPortal() {
 
   const isManager = access.role === "manager";
   const filteredLeads = leads.filter((l) => leadFilter === "all" || l.status === leadFilter);
-  const filteredVehicles = vehicles.filter((v) =>
-    `${v.make} ${v.model} ${v.variant}`.toLowerCase().includes(inventorySearch.toLowerCase())
-  );
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -850,83 +835,6 @@ export function StaffPortal() {
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {activeTab === "inventory" && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold text-slate-900">
-                Vehicle Inventory ({vehicles.length})
-              </h2>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="text"
-                  value={inventorySearch}
-                  onChange={(e) => setInventorySearch(e.target.value)}
-                  placeholder="Filter make or model..."
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-slate-900"
-                />
-                {isManager && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVehicleToEdit(null);
-                      setVehicleModalOpen(true);
-                    }}
-                    className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
-                  >
-                    + Add Vehicle
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Vehicle</th>
-                    <th className="px-4 py-3">Category</th>
-                    <th className="px-4 py-3">Fuel / Trans</th>
-                    <th className="px-4 py-3">Ex-Showroom</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredVehicles.map((v) => (
-                    <tr key={v.id} className="hover:bg-slate-50/60">
-                      <td className="px-4 py-3 font-medium text-slate-900">
-                        {v.make} {v.model} <span className="text-slate-500">{v.variant}</span>
-                      </td>
-                      <td className="px-4 py-3 text-slate-600">{v.category}</td>
-                      <td className="px-4 py-3 text-slate-600">
-                        {v.fuel_type} • {v.transmission}
-                      </td>
-                      <td className="px-4 py-3 font-mono text-slate-800">
-                        ₹{(v.ex_showroom_price / 100000).toFixed(2)} Lakh
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        {isManager ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setVehicleToEdit(v);
-                              setVehicleModalOpen(true);
-                            }}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100"
-                          >
-                            Edit
-                          </button>
-                        ) : (
-                          <span className="text-slate-400">Read-only</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </div>
         )}
 
@@ -1451,12 +1359,6 @@ export function StaffPortal() {
                   </dd>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  <dt className="text-slate-500">Vector Store Target</dt>
-                  <dd className="mt-1 font-semibold text-slate-900">
-                    {diagnostics?.qdrant_target ?? "unknown"}
-                  </dd>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                   <dt className="text-slate-500">LLM Provider</dt>
                   <dd className="mt-1 font-semibold text-slate-900">
                     {diagnostics?.services?.gemini_llm.provider ?? "unknown"}
@@ -1478,22 +1380,6 @@ export function StaffPortal() {
         )}
       </main>
 
-      <VehicleAdminModal
-        isOpen={vehicleModalOpen}
-        onClose={() => setVehicleModalOpen(false)}
-        vehicleToEdit={vehicleToEdit}
-        onSaveSuccess={(saved) => {
-          setVehicles((prev) => {
-            const exists = prev.some((v) => v.id === saved.id);
-            return exists ? prev.map((v) => (v.id === saved.id ? saved : v)) : [saved, ...prev];
-          });
-          setBannerNotice("Vehicle inventory updated.");
-        }}
-        onDeleteSuccess={(deletedId) => {
-          setVehicles((prev) => prev.filter((v) => v.id !== deletedId));
-          setBannerNotice("Vehicle deleted from inventory.");
-        }}
-      />
     </div>
   );
 }

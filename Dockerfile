@@ -24,7 +24,6 @@ RUN pip install --no-cache-dir --no-index --find-links=/wheels /wheels/* && rm -
 COPY --chown=awy:awy app ./app
 COPY --chown=awy:awy alembic ./alembic
 COPY --chown=awy:awy scripts ./scripts
-COPY --chown=awy:awy data ./data
 COPY --chown=awy:awy alembic.ini ./
 USER awy
 

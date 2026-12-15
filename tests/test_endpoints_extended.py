@@ -4,35 +4,14 @@ from app.main import app
 
 
 @pytest.mark.asyncio
-async def test_list_vehicles_catalog(client):
-    resp = await client.get("/api/v1/vehicles")
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "data" in data
-    assert len(data["data"]) >= 5
-    # Verify first vehicle has verified specs
-    v1 = data["data"][0]
-    assert "make" in v1
-    assert "model" in v1
-    assert "ex_showroom_price" in v1
-    assert v1["ncap_rating"] is not None
-
-
-@pytest.mark.asyncio
-async def test_filter_vehicles_by_fuel(client):
-    resp = await client.get("/api/v1/vehicles?fuel_type=Electric")
-    assert resp.status_code == 200
-    data = resp.json()["data"]
-    assert len(data) >= 1
-    assert all(v["fuel_type"] == "Electric" for v in data)
-
-
-@pytest.mark.asyncio
-async def test_get_vehicle_by_id(client):
-    resp = await client.get("/api/v1/vehicles/11111111-1111-1111-1111-111111111111")
-    assert resp.status_code == 200
-    data = resp.json()["data"]
-    assert data["model"] == "Nexon"
+async def test_inventory_interfaces_removed(client):
+    from app.tools.registry import tool_registry
+    retired = {"search_vehicles", "get_vehicle_details", "compare_vehicles",
+               "check_inventory", "get_dealership_inventory", "get_vehicle_availability"}
+    assert retired.isdisjoint(m.name for m in tool_registry.list_metadata())
+    for path in ("vehicles", "vehicles/123", "search", "search/hybrid"):
+        for method in ("GET", "POST", "PATCH", "DELETE"):
+            assert (await client.request(method, "/api/v1/" + path)).status_code == 404
 
 
 @pytest.mark.asyncio

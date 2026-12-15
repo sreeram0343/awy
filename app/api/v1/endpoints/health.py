@@ -3,8 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db, database_url
-from app.services.qdrant_service import qdrant_service
-from app.schemas.health import APIEnvelope, SystemHealthData, DatabaseHealth, QdrantHealth
+from app.schemas.health import APIEnvelope, SystemHealthData, DatabaseHealth
 from app.core.config import settings
 from app.core.observability import metrics_collector
 
@@ -27,12 +26,10 @@ async def readiness_probe(db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Database dependency not ready: {type(exc).__name__}",
         ) from exc
-    qdrant_res = await qdrant_service.check_health()
     return APIEnvelope[dict](
         data={
-            "status": "ready" if qdrant_res.get("status") == "healthy" else "degraded",
+            "status": "ready",
             "database": "healthy",
-            "qdrant": qdrant_res.get("status", "unhealthy"),
         }
     )
 
@@ -54,7 +51,6 @@ async def health_check(db: AsyncSession = Depends(get_db)):
     """
     Health check endpoint verifying:
     1. PostgreSQL database connectivity & query execution latency
-    2. Qdrant vector database connectivity & collection status
     """
     # 1. Check DB connectivity
     db_start = time.perf_counter()
@@ -75,26 +71,12 @@ async def health_check(db: AsyncSession = Depends(get_db)):
         error=db_error,
     )
 
-    # 2. Check Qdrant connectivity
-    qdrant_res = await qdrant_service.check_health()
-    qdrant_health = QdrantHealth(
-        status=qdrant_res.get("status", "unhealthy"),
-        host=qdrant_res.get("host", settings.QDRANT_HOST),
-        port=qdrant_res.get("port", settings.QDRANT_PORT),
-        collection_exists=qdrant_res.get("collection_exists", False),
-        collections=qdrant_res.get("collections"),
-        error=qdrant_res.get("error"),
-    )
-
-    overall_status = (
-        "healthy" if (db_status == "healthy" and qdrant_health.status == "healthy") else "degraded"
-    )
+    overall_status = "healthy" if db_status == "healthy" else "degraded"
 
     data = SystemHealthData(
         app_name=settings.PROJECT_NAME,
         environment=settings.ENVIRONMENT,
         database=db_health,
-        qdrant=qdrant_health,
         overall_status=overall_status,
     )
 

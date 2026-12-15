@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { SearchIcon, CarIcon, CompareIcon, DocumentIcon, CheckIcon, SettingsIcon } from "./AwyIcons";
+import { SearchIcon, CarIcon, DocumentIcon, CheckIcon, SettingsIcon } from "./AwyIcons";
 import type { NavTab } from "./Sidebar";
 
 interface CommandPaletteProps {
@@ -41,12 +41,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       desc: "Discuss preferences and budget",
       prompt: "I want an automatic car.",
       icon: CarIcon,
-    },
-    {
-      label: "Compare two vehicles",
-      desc: "Side-by-side verified specifications",
-      prompt: "Compare Tata Nexon and Hyundai Creta",
-      icon: CompareIcon,
     },
     {
       label: "Calculate my monthly EMI",

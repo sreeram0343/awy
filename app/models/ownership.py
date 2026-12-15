@@ -32,12 +32,6 @@ class OwnedVehicle(Base):
     customer_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    vehicle_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("vehicles.id", ondelete="SET NULL"), nullable=True, index=True
-    )
-    variant_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        ForeignKey("variants.id", ondelete="SET NULL"), nullable=True, index=True
-    )
     make: Mapped[str] = mapped_column(String(80), nullable=False)
     model: Mapped[str] = mapped_column(String(120), nullable=False)
     variant: Mapped[str] = mapped_column(String(140), nullable=False, default="Standard")
