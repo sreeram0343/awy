@@ -100,17 +100,11 @@ graph TD
 
 ### 2. Voice Architecture & Security Boundaries
 
-1. **Zero Privileged Keys in Browser**:
-   - The browser connects to the FastAPI backend via an authenticated WebSocket session (`/api/v1/voice/session` and `/api/v1/voice/stream`).
-   - The backend holds the `GEMINI_API_KEY` and manages the real-time audio session (or proxies the Gemini Live bidi-stream / STT+LLM+TTS pipeline).
-2. **Audio Streaming Pipeline**:
-   - Input: Browser captures PCM 16kHz audio chunks via Web Audio API AudioWorklet.
-   - Processing: Streaming audio input received by backend -> speech transcription / multimodal stream -> LangGraph agent execution.
-   - Output: Audio stream generated -> streamed back via WebSocket to client AudioContext for low-latency playback.
-   - Interruption handling: Client-side voice activity or interruption signal cancels playback queue and sends cancel event to backend session.
-3. **Multilingual Support (English & Malayalam)**:
-   - Real-time provider handles English and Malayalam speech input.
-   - Local fallback pipeline: Whisper / Vosk STT -> Gemini text reasoning -> Kokoro / EdgeTTS / Google Cloud TTS.
+The assistant uses continuous browser speech recognition in English (India) or Malayalam. This requires microphone permission and browser support. The browser may send audio to its own recognition service. Final transcripts travel over `/api/v1/voice/stream/{session_id}` to the same LangGraph orchestration and persistent memory used for typed input.
+
+FastAPI sends the completed reply to the configured ElevenLabs voice via `stream-input` or the HTTP streaming endpoint for models without WebSocket support. The browser schedules 24 kHz PCM chunks in Web Audio. Incoming speech cancels queued playback and upstream generation. Turn identifiers prevent stale chunks from playing after cancellation. Reconnection retains the conversation ID and does not replay submitted turns.
+
+Typed replies and voice previews use ElevenLabs MP3 over HTTP. Provider failures leave the transcript visible with an error. Gemini never renders audio. The optional ElevenLabs Agents credential broker is separate from this call path.
 
 ---
 

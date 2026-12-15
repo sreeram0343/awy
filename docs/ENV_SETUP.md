@@ -22,8 +22,10 @@ Never commit `.env` files, API keys, or bearer tokens to Git. Use `awy/.env.exam
 | `LLM_PROVIDER` | Optional (`gemini`) | Selects configured generative LLM adapter | Deterministic grounded automotive synthesis (`_local_agent_reasoning` + LangGraph tools) |
 | `GEMINI_API_KEY` | Optional | Google Gemini API key for natural response phrasing | Local preference discovery and deterministic finance |
 | `GEMINI_MODEL` | Optional | Default `gemini-2.5-flash` | — |
-| `ELEVENLABS_API_KEY` | Optional | Enables ElevenLabs TTS audio output (`/api/v1/voice/tts`) & live config | Honest `"status": "unconfigured"` response + browser text/Web Speech fallback |
-| `ELEVENLABS_VOICE_ID` | Optional | Default `21m00Tcm4TlvDq8ikWAM` | — |
+| `TTS_PROVIDER` | Defaults to `elevenlabs` | Only accepted speech provider | ElevenLabs |
+| `ELEVENLABS_API_KEY` | For speech | Server-side key with TTS access | Text and explicit error |
+| `ELEVENLABS_VOICE_ID` | For speech | Custom voice accessible to this key | No default voice |
+| `ELEVENLABS_VOICE_NAME` | Optional | Exact display name checked before synthesis (requires voice read access) | Check returned ID and nonempty name |
 | `ELEVENLABS_AGENT_ID` | Optional | Conversational AI signed-URL agent ID | Local WS/HTTP LangGraph voice orchestration |
 | `ELEVENLABS_MODEL_ID` | Optional | Default `eleven_multilingual_v2` | — |
 

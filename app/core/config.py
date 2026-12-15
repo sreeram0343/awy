@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Literal
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     VOICE_SAMPLE_RATE: int = 16000
 
     # ElevenLabs TTS Configuration (Agent ID is optional and not required for TTS-only mode)
+    TTS_PROVIDER: Literal["elevenlabs"] = "elevenlabs"
+    ELEVENLABS_VOICE_NAME: Optional[str] = None
     ELEVENLABS_API_KEY: Optional[str] = None
     ELEVENLABS_VOICE_ID: Optional[str] = None
     ELEVENLABS_AGENT_ID: Optional[str] = None
@@ -78,7 +80,7 @@ class Settings(BaseSettings):
                     "behavior_when_missing": "Uses deterministic LangGraph + finance tools without generative phrasing.",
                 },
                 "elevenlabs_voice": {
-                    "provider": "elevenlabs",
+                    "provider": self.TTS_PROVIDER,
                     "configured": has_elevenlabs and has_voice_id,
                     "has_api_key": has_elevenlabs,
                     "voice_id": (self.ELEVENLABS_VOICE_ID or "").strip() or None,

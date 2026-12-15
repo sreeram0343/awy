@@ -1,8 +1,3 @@
-import io
-import math
-import wave
-import struct
-import base64
 import uuid
 import asyncio
 import time
@@ -12,7 +7,7 @@ from fastapi import WebSocket
 
 from app.core.config import settings
 from app.core.logging import logger
-from app.services.elevenlabs_service import elevenlabs_service, split_text_for_tts
+from app.services.elevenlabs_service import elevenlabs_service
 
 try:
     from google import genai
@@ -85,8 +80,8 @@ class VoiceService:
         else:
             logger.info("Running VoiceService in local deterministic mode (no GEMINI_API_KEY provided).")
 
-    def create_session(self, language: str = "en", dealership_id: str = "apex-kerala-01") -> VoiceSession:
-        session_id = str(uuid.uuid4())
+    def create_session(self, language: str = "en", dealership_id: str = "apex-kerala-01", session_id: Optional[str] = None) -> VoiceSession:
+        session_id = session_id or str(uuid.uuid4())
         session = VoiceSession(session_id=session_id, language=language, dealership_id=dealership_id)
         self.sessions[session_id] = session
         return session
@@ -138,46 +133,6 @@ class VoiceService:
             "passed": 0,
             "failed": 0,
         }
-
-    def generate_speech_wav(self, text: str, sample_rate: int = 16000) -> bytes:
-        """
-        Synthesizes an audible audio tone pattern representing conversational speech cadence.
-        Generates genuine 16kHz mono 16-bit PCM WAV audio for browser playback.
-        """
-        duration = min(max(len(text) * 0.05, 1.2), 6.0)
-        num_samples = int(sample_rate * duration)
-        raw_samples = bytearray()
-
-        words = text.split()
-        num_words = max(len(words), 1)
-        word_duration = duration / num_words
-
-        base_freq = 190.0
-        for i in range(num_samples):
-            t = float(i) / sample_rate
-            inflection = 1.0 + 0.15 * math.sin(2 * math.pi * 3.5 * t) + 0.08 * math.cos(2 * math.pi * 1.8 * t)
-            freq = base_freq * inflection
-
-            formant1 = math.sin(2 * math.pi * freq * t)
-            formant2 = 0.5 * math.sin(2 * math.pi * freq * 2.0 * t)
-            formant3 = 0.25 * math.sin(2 * math.pi * freq * 3.0 * t)
-            sample_val = (formant1 + formant2 + formant3) / 1.75
-
-            syllable_env = 0.5 + 0.5 * math.sin(2 * math.pi * (num_words * 2.5) * t)
-            envelope = math.sin(math.pi * (i / num_samples)) * syllable_env
-            final_sample = int(sample_val * envelope * 16000)
-            final_sample = max(-32768, min(32767, final_sample))
-
-            raw_samples.extend(struct.pack("<h", final_sample))
-
-        wav_io = io.BytesIO()
-        with wave.open(wav_io, "wb") as wav_file:
-            wav_file.setnchannels(1)
-            wav_file.setsampwidth(2)
-            wav_file.setframerate(sample_rate)
-            wav_file.writeframes(raw_samples)
-
-        return wav_io.getvalue()
 
     async def transcribe_audio(
         self, audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"
@@ -291,14 +246,14 @@ class VoiceService:
         return draft_response
 
     async def synthesize_speech_detailed(
-        self, text: str, voice_id: Optional[str] = None, model_id: Optional[str] = None, force_native: bool = False
+        self, text: str, voice_id: Optional[str] = None, model_id: Optional[str] = None
     ) -> Tuple[Optional[bytes], str, str, float, str, Optional[str]]:
         """
         Synthesizes real speech using ElevenLabs TTS when configured.
         Never disguises synthetic sine tones as spoken audio; when unavailable,
-        returns structured provider status and error details for client fallback.
+        returns structured provider status and error details for display.
         """
-        if not force_native and elevenlabs_service.is_configured():
+        if elevenlabs_service.is_configured():
             audio_bytes, mime, latency, status_code, err_detail = await elevenlabs_service.synthesize_speech_detailed(
                 text, voice_id=voice_id, model_id=model_id
             )
@@ -307,43 +262,6 @@ class VoiceService:
             return None, "text/plain", "elevenlabs_error", latency, status_code, err_detail
 
         return None, "text/plain", "unconfigured", 0.0, "unconfigured", "ELEVENLABS_API_KEY is not configured."
-
-    async def synthesize_speech(
-        self, text: str, voice_id: Optional[str] = None, force_native: bool = False
-    ) -> Tuple[Optional[bytes], str, str, float]:
-        """
-        Synthesizes real speech using ElevenLabs TTS when configured.
-        Never disguises synthetic sine tones as spoken audio; when no TTS provider
-        is configured, returns (None, 'text/plain', 'unconfigured', latency) so
-        the client cleanly handles browser speech or text display.
-        """
-        if not force_native and elevenlabs_service.is_configured():
-            audio_bytes, mime, latency = await elevenlabs_service.synthesize_speech(text, voice_id=voice_id)
-            if audio_bytes:
-                return audio_bytes, mime, "elevenlabs", latency
-            return None, "text/plain", "elevenlabs_error", latency
-
-        return None, "text/plain", "unconfigured", 0.0
-
-    async def synthesize_speech_chunks(
-        self, text: str, voice_id: Optional[str] = None, max_chars: int = 320
-    ):
-        """
-        Yields (chunk_index, total_chunks, audio_bytes, mime, provider, latency_ms)
-        for sentence-aligned chunks so long responses stream smoothly without cutting off.
-        """
-        chunks = split_text_for_tts(text, max_chars=max_chars)
-        if not chunks:
-            return
-        total = len(chunks)
-        for idx, chunk_text in enumerate(chunks):
-            audio_bytes, mime, provider, latency = await self.synthesize_speech(
-                chunk_text, voice_id=voice_id
-            )
-            yield idx, total, audio_bytes, mime, provider, latency
-            if not audio_bytes:
-                # Stop synthesizing remaining chunks if provider is unconfigured or errored
-                break
 
     async def answer_automotive_fact(self, question: str, ml: bool) -> str:
         """Send only the current automotive question, never the customer profile or history."""

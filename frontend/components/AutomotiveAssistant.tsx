@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { API_V1_BASE } from "../lib/api";
+import { CallAudio } from "../lib/voiceAudio";
+import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
 
 export type VoiceLifecycleState =
@@ -62,26 +63,6 @@ interface SpeechRecognitionLike {
   abort: () => void;
 }
 
-function splitSentencesForSpeech(text: string, maxChars = 240): string[] {
-  const cleaned = text.replace(/\s+/g, " ").trim();
-  if (!cleaned) return [];
-  if (cleaned.length <= maxChars) return [cleaned];
-  const parts = cleaned.split(/(?<=[.!?।])\s+/);
-  const chunks: string[] = [];
-  let buf = "";
-  for (const p of parts) {
-    if (!p) continue;
-    if ((buf ? buf.length + 1 : 0) + p.length <= maxChars) {
-      buf = buf ? `${buf} ${p}` : p;
-    } else {
-      if (buf) chunks.push(buf);
-      buf = p;
-    }
-  }
-  if (buf) chunks.push(buf);
-  return chunks;
-}
-
 export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   sessionId,
   language,
@@ -96,21 +77,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 }) => {
   const [inputText, setInputText] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
-  const [micLevel, setMicLevel] = useState(0);
+
   const [voiceState, setVoiceState] = useState<VoiceLifecycleState>("Ready");
   const [isMuted, setIsMuted] = useState(false);
   const mutedRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const silenceTimerRef = useRef<number | null>(null);
-  const finalBufferRef = useRef<string>("");
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const audioQueueRef = useRef<Array<{ b64: string; mime: string }>>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
   const turnSeqRef = useRef(0);
   const msgSeqRef = useRef(0);
@@ -125,196 +98,199 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [conversation, voiceState]);
 
+  const [inCall, setInCall] = useState(false);
+  const call = useRef<{ close: () => void; submit: (text: string) => void; silence: () => void } | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const stopPlayback = useCallback(() => {
-    audioQueueRef.current = [];
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-      audioRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    audioRef.current?.pause();
+    audioRef.current = null;
+    call.current?.silence();
   }, []);
 
-  const stopMicrophone = useCallback(() => {
-    if (silenceTimerRef.current !== null) {
-      window.clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = null;
-    }
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.abort();
-      } catch {
-        // ignore
-      }
-      recognitionRef.current = null;
-    }
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-      micStreamRef.current = null;
-    }
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
-    }
-    finalBufferRef.current = "";
+  const cleanup = useCallback(() => {
+    turnSeqRef.current++;
+    abortControllerRef.current?.abort();
+    call.current?.close();
+    call.current = null;
+    stopPlayback();
+  }, [stopPlayback]);
+
+  useEffect(() => () => cleanup(), [cleanup, sessionId]);
+
+  const handleInterruptOrStop = () => {
+    cleanup();
+    setInCall(false);
     setInterimTranscript("");
-    setMicLevel(0);
-  }, []);
+    setVoiceState("Ready");
+  };
 
-  useEffect(() => {
-    return () => {
-      turnSeqRef.current += 1;
-      abortControllerRef.current?.abort();
-      stopPlayback();
-      stopMicrophone();
+  const startVoiceCapture = () => {
+    if (call.current) return;
+    const browser = window as Window & {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
-  }, [stopPlayback, stopMicrophone]);
+    const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (!Recognition || !window.AudioContext) {
+      setVoiceError("Live calls require a browser with speech recognition and Web Audio.");
+      return;
+    }
+    const mic = new Recognition();
+    const player = new CallAudio();
+    let socket: WebSocket;
+    let closed = false, busy = false;
+    let retries = 0, micRetries = 0, turn = 0;
+    let reconnectTimer = 0, restartTimer = 0, pauseTimer = 0;
+    let final = "", pending = "", spoken = "";
+    const fail = (message: string) => {
+      if (closed) return;
+      handleInterruptOrStop();
+      setVoiceError(message);
+    };
+    const append = (sender: ConversationTurn["sender"], text: string) =>
+      onAppendTurn({ id: nextId(sender), sender, text, timestamp: new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) });
 
-  const speakTextFallback = useCallback(
-    (text: string, expectedTurnSeq: number) => {
-      if (mutedRef.current || typeof window === "undefined" || !("speechSynthesis" in window)) {
-        setVoiceState("Ready");
+    const interrupt = () => {
+      if (!busy && !player.playing) return;
+      turn++;
+      busy = false;
+      player.stop();
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:"interrupt"}));
+      setVoiceState("Listening");
+    };
+    const submit = (text: string) => {
+      if (closed || !text.trim()) return;
+      clearTimeout(pauseTimer);
+      final = "";
+      setInterimTranscript("");
+      if (socket.readyState !== WebSocket.OPEN) {
+        pending = (pending + " " + text).trim();
         return;
       }
-      const chunks = splitSentencesForSpeech(text);
-      if (chunks.length === 0) {
-        setVoiceState("Ready");
-        return;
-      }
-      let rate = 1.0;
-      let pitch = 1.0;
-      try {
-        const raw = window.localStorage.getItem("awy_voice_settings");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (typeof parsed.speechRate === "number") rate = parsed.speechRate;
-          if (typeof parsed.speechPitch === "number") pitch = parsed.speechPitch;
-        }
-      } catch {
-        // ignore
-      }
-      window.speechSynthesis.cancel();
-      let idx = 0;
-      const speakNext = () => {
-        if (turnSeqRef.current !== expectedTurnSeq || mutedRef.current || idx >= chunks.length) {
-          setVoiceState("Ready");
-          return;
-        }
-        const utt = new SpeechSynthesisUtterance(chunks[idx]);
-        idx += 1;
-        utt.lang = language === "ml" ? "ml-IN" : "en-IN";
-        utt.rate = rate;
-        utt.pitch = pitch;
-        utt.onstart = () => {
-          if (turnSeqRef.current === expectedTurnSeq) setVoiceState("Speaking");
-        };
-        utt.onend = () => {
-          speakNext();
-        };
-        utt.onerror = () => {
-          setVoiceState("Ready");
-        };
-        window.speechSynthesis.speak(utt);
-      };
-      speakNext();
-    },
-    [language]
-  );
+      interrupt();
+      player.stop();
+      busy = true;
+      setVoiceError(null);
+      setVoiceState("Processing");
+      append("user", text);
+      socket.send(JSON.stringify({ type:"text_input", turn_id: ++turn, text, language,
+        format:"pcm_24000", muted:mutedRef.current, customer_id:localStorage.getItem("awy_customer_id") }));
+    };
 
-  const playNextRef = useRef<((expectedTurnSeq: number, fallbackText?: string) => void) | null>(null);
-
-  const playNextQueuedAudio = useCallback(
-    (expectedTurnSeq: number, fallbackText?: string) => {
-      if (turnSeqRef.current !== expectedTurnSeq || mutedRef.current) {
-        audioQueueRef.current = [];
-        setVoiceState("Ready");
-        return;
-      }
-      const next = audioQueueRef.current.shift();
-      if (!next) {
-        audioRef.current = null;
-        setVoiceState("Ready");
-        return;
-      }
-      const audio = new Audio(`data:${next.mime};base64,${next.b64}`);
-      audioRef.current = audio;
-      audio.onplay = () => {
-        if (turnSeqRef.current === expectedTurnSeq) setVoiceState("Speaking");
-      };
-      audio.onended = () => {
-        audioRef.current = null;
-        playNextRef.current?.(expectedTurnSeq, fallbackText);
-      };
-      audio.onerror = () => {
-        audioRef.current = null;
-        if (fallbackText) {
-          speakTextFallback(fallbackText, expectedTurnSeq);
-        } else {
-          setVoiceState("Ready");
+    const connect = () => {
+      socket = new WebSocket(`${getWebSocketOrigin()}/api/v1/voice/stream/${encodeURIComponent(sessionId)}`);
+      socket.onopen = () => {
+        if (closed) return;
+        setVoiceState("Listening");
+        if (pending) {
+          submit(pending);
+          pending = "";
         }
       };
-      void audio.play().catch(() => {
-        audioRef.current = null;
-        if (fallbackText) {
-          speakTextFallback(fallbackText, expectedTurnSeq);
-        } else {
-          setVoiceState("Ready");
+      socket.onmessage = ({data}) => {
+        if (closed) return;
+        const event = JSON.parse(data);
+        if (event.turn_id !== undefined && event.turn_id !== turn) return;
+        if (event.type === "agent_transcript") {
+          retries = 0;
+          spoken = event.text;
+          append("assistant", event.text);
+        } else if (event.type === "audio_chunk" && !mutedRef.current) {
+          if (event.provider !== "elevenlabs" || event.mime_type !== "audio/pcm" || event.sample_rate !== 24000) {
+            fail("Unexpected audio provider or format.");
+            return;
+          }
+          try {
+            setVoiceState("Speaking");
+            player.enqueue(event.data, () => { if (!busy) setVoiceState("Listening"); });
+          } catch (error) { fail(String(error)); }
+        } else if (event.type === "error" || event.type === "audio_unavailable") {
+          setVoiceError(event.message);
+          busy = false;
+          if (!player.playing) setVoiceState("Listening");
+        } else if (event.state === "listening" && event.turn_id === turn) {
+          busy = false;
+          if (!player.playing) setVoiceState("Listening");
         }
-      });
-    },
-    [speakTextFallback]
-  );
+      };
+      socket.onclose = () => {
+        if (closed) return;
+        if (busy) setVoiceError("Connection lost during your answer. Please repeat it once reconnected.");
+        busy = false;
+        turn++;
+        player.stop();
+        if (++retries > 4) return fail("Could not reconnect to AWY.");
+        setVoiceState("Connecting");
+        reconnectTimer = window.setTimeout(connect, 250 * 2 ** (retries - 1));
+      };
+    };
 
-  useEffect(() => {
-    playNextRef.current = playNextQueuedAudio;
-  }, [playNextQueuedAudio]);
-
-  const playAudioIfAvailable = useCallback(
-    (
-      audioB64?: string | null,
-      provider?: string,
-      mimeType?: string | null,
-      responseText?: string,
-      expectedTurnSeq: number = turnSeqRef.current
-    ) => {
-      if (mutedRef.current || turnSeqRef.current !== expectedTurnSeq) {
-        setVoiceState("Ready");
-        return;
+    mic.continuous = true;
+    mic.interimResults = true;
+    mic.lang = language === "ml" ? "ml-IN" : "en-IN";
+    mic.onresult = (event) => {
+      if (closed) return;
+      micRetries = 0;
+      let interim = "";
+      for (let i = event.resultIndex ?? 0; i < event.results.length; i++) {
+        const result = event.results[i];
+        const text = result[0].transcript.trim();
+        if (!text || (player.playing && text.length > 12 && spoken.toLowerCase().includes(text.toLowerCase()))) continue;
+        interrupt();
+        if (result.isFinal) final = (final + " " + text).trim();
+        else interim += text;
       }
-      if (!audioB64 || provider === "unconfigured" || provider === "elevenlabs_error") {
-        if (responseText) {
-          speakTextFallback(responseText, expectedTurnSeq);
-        } else {
-          setVoiceState("Ready");
-        }
-        return;
+      setInterimTranscript((final + " " + interim).trim());
+      clearTimeout(pauseTimer);
+      if (final) {
+        const delay = interim ? 1500 : /(?:\d|\b(?:and|or|about|around|under|of))$/i.test(final) ? 650 : 350;
+        pauseTimer = window.setTimeout(() => submit(final), delay);
       }
-      stopPlayback();
-      const resolvedMime =
-        mimeType ||
-        (audioB64.startsWith("SUQz") ||
-        audioB64.startsWith("//") ||
-        audioB64.startsWith("/+") ||
-        audioB64.startsWith("/w") ||
-        audioB64.startsWith("/z")
-          ? "audio/mpeg"
-          : "audio/wav");
-      audioQueueRef.current.push({ b64: audioB64, mime: resolvedMime });
-      playNextQueuedAudio(expectedTurnSeq, responseText);
-    },
-    [playNextQueuedAudio, speakTextFallback, stopPlayback]
-  );
+    };
+    const startMic = () => {
+      if (!closed) {
+        try { mic.start(); } catch (error) { fail(String(error)); }
+      }
+    };
+    mic.onerror = ({error}) => {
+      if (error === "no-speech") return;
+      if (error === "network" && ++micRetries < 4) return;
+      fail("Speech recognition: " + (error || "unknown error"));
+    };
+    mic.onend = () => {
+      if (!closed) restartTimer = window.setTimeout(startMic, 150 * 2 ** micRetries);
+    };
+    mic.onstart = () => {};
+    call.current = {
+      submit,
+      silence: () => { player.stop(); if (!busy) setVoiceState("Listening"); },
+      close: () => {
+        closed = true;
+        clearTimeout(reconnectTimer);
+        clearTimeout(restartTimer);
+        clearTimeout(pauseTimer);
+        mic.abort();
+        socket?.close();
+        player.close();
+      }
+    };
+    setVoiceError(null);
+    setVoiceState("Connecting");
+    setInCall(true);
+    void player.resume().catch(error => fail(String(error)));
+    connect();
+    startMic();
+  };
 
   const sendQuery = useCallback(
     async (rawText: string) => {
       const trimmed = rawText.trim();
       if (!trimmed) return;
+      if (call.current) {
+        call.current.submit(trimmed);
+        setInputText("");
+        return;
+      }
 
       turnSeqRef.current += 1;
       const myTurnSeq = turnSeqRef.current;
@@ -368,13 +344,21 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           intent: data.session_memory?.user_intent,
         });
 
-        playAudioIfAvailable(
-          data.audio_base64,
-          data.audio_provider,
-          data.audio_mime_type,
-          respText,
-          myTurnSeq
-        );
+        if (mutedRef.current || !data.audio_base64 || data.audio_provider !== "elevenlabs") {
+          if (!mutedRef.current) setVoiceError(data.error_detail || "No ElevenLabs audio received.");
+          setVoiceState("Ready");
+          return;
+        }
+        const audio = new Audio("data:audio/mpeg;base64," + data.audio_base64);
+        audioRef.current = audio;
+        audio.onended = () => { if (audioRef.current === audio) setVoiceState("Ready"); };
+        setVoiceState("Speaking");
+        try { await audio.play(); } catch (error) {
+          if (audioRef.current === audio) {
+            setVoiceError(String(error));
+            setVoiceState("Ready");
+          }
+        }
       } catch (err) {
         window.clearTimeout(timeoutId);
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -395,7 +379,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         });
       }
     },
-    [language, onAppendTurn, playAudioIfAvailable, sessionId, stopPlayback]
+    [language, onAppendTurn, sessionId, stopPlayback]
   );
 
   useEffect(() => {
@@ -406,139 +390,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [externalPrompt, onClearExternalPrompt, sendQuery]);
-
-  const startVoiceCapture = async () => {
-    setVoiceError(null);
-    turnSeqRef.current += 1;
-    abortControllerRef.current?.abort();
-    stopPlayback();
-    stopMicrophone();
-
-    if (typeof window === "undefined") return;
-    const SpeechRec =
-      (window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike }).SpeechRecognition ||
-      (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognitionLike }).webkitSpeechRecognition;
-
-    if (!SpeechRec) {
-      setVoiceError("Browser speech recognition is unavailable on this device. Please type your query below.");
-      setVoiceState("Ready");
-      return;
-    }
-
-    try {
-      setVoiceState("Connecting");
-      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        micStreamRef.current = stream;
-        try {
-          const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-          if (AudioCtx) {
-            const ctx = new AudioCtx();
-            audioCtxRef.current = ctx;
-            const source = ctx.createMediaStreamSource(stream);
-            const analyser = ctx.createAnalyser();
-            analyser.fftSize = 256;
-            source.connect(analyser);
-            const dataArr = new Uint8Array(analyser.frequencyBinCount);
-            const tick = () => {
-              if (!micStreamRef.current) return;
-              analyser.getByteTimeDomainData(dataArr);
-              let sum = 0;
-              for (let i = 0; i < dataArr.length; i += 1) {
-                const v = (dataArr[i] - 128) / 128;
-                sum += v * v;
-              }
-              setMicLevel(Math.min(1, Math.sqrt(sum / dataArr.length) * 4));
-              rafRef.current = window.requestAnimationFrame(tick);
-            };
-            rafRef.current = window.requestAnimationFrame(tick);
-          }
-        } catch {
-          // AudioContext meter is optional
-        }
-      }
-
-      const recognition = new SpeechRec();
-      recognition.lang = language === "ml" ? "ml-IN" : "en-IN";
-      recognition.interimResults = true;
-      recognition.continuous = true;
-
-      const submitBufferedTranscript = () => {
-        if (silenceTimerRef.current !== null) {
-          window.clearTimeout(silenceTimerRef.current);
-          silenceTimerRef.current = null;
-        }
-        const combined = finalBufferRef.current.trim();
-        stopMicrophone();
-        if (combined) {
-          void sendQuery(combined);
-        } else {
-          setVoiceState("Ready");
-        }
-      };
-
-      recognition.onstart = () => {
-        setVoiceState("Listening");
-      };
-      recognition.onresult = (event) => {
-        let interim = "";
-        const startIdx = event.resultIndex ?? 0;
-        for (let i = startIdx; i < event.results.length; i += 1) {
-          const res = event.results[i];
-          const txt = res?.[0]?.transcript || "";
-          if (res?.isFinal) {
-            finalBufferRef.current = `${finalBufferRef.current} ${txt}`.trim();
-          } else {
-            interim += txt;
-          }
-        }
-        setInterimTranscript(`${finalBufferRef.current} ${interim}`.trim());
-        // Allow natural pauses (~1.4s) before finalizing the voice turn
-        if (silenceTimerRef.current !== null) {
-          window.clearTimeout(silenceTimerRef.current);
-        }
-        silenceTimerRef.current = window.setTimeout(submitBufferedTranscript, 1400);
-      };
-      recognition.onerror = (ev) => {
-        stopMicrophone();
-        if (ev?.error === "not-allowed" || ev?.error === "service-not-allowed") {
-          setVoiceError("Microphone permission denied. Allow microphone access or type your message.");
-          setVoiceState("Error");
-        } else if (ev?.error === "no-speech") {
-          setVoiceError("No speech detected. Try speaking again or type your query.");
-          setVoiceState("Ready");
-        } else if (ev?.error !== "aborted") {
-          setVoiceError("Voice recognition interrupted. You can retry or use text input.");
-          setVoiceState("Ready");
-        }
-      };
-      recognition.onend = () => {
-        const pending = finalBufferRef.current.trim();
-        if (pending && silenceTimerRef.current !== null) {
-          submitBufferedTranscript();
-        } else {
-          stopMicrophone();
-          setVoiceState((prev) => (prev === "Listening" ? "Ready" : prev));
-        }
-      };
-
-      recognitionRef.current = recognition;
-      recognition.start();
-    } catch {
-      stopMicrophone();
-      setVoiceError("Microphone permission is required for voice input. Use text input anytime.");
-      setVoiceState("Error");
-    }
-  };
-
-  const handleInterruptOrStop = () => {
-    turnSeqRef.current += 1;
-    abortControllerRef.current?.abort();
-    stopPlayback();
-    stopMicrophone();
-    setVoiceState("Interrupted");
-    window.setTimeout(() => setVoiceState("Ready"), 300);
-  };
 
   const handleFeedback = async (turn: ConversationTurn, rating: "positive" | "negative") => {
     onRateTurn(turn.id, rating);
@@ -621,7 +472,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               setIsMuted(mutedRef.current);
               if (mutedRef.current) {
                 stopPlayback();
-                if (voiceState === "Speaking") setVoiceState("Ready");
+                if (!inCall && voiceState === "Speaking") setVoiceState("Ready");
               }
             }}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
@@ -630,7 +481,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           </button>
           <button
             type="button"
-            onClick={onOpenVoiceSettings}
+            disabled={inCall} onClick={onOpenVoiceSettings}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
             Voice Config
@@ -725,12 +576,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         {interimTranscript && (
           <div className="mb-2 flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs text-indigo-800">
             <span className="truncate">Listening: &ldquo;{interimTranscript}&rdquo;</span>
-            <span className="ml-2 inline-block h-2 w-12 overflow-hidden rounded-full bg-indigo-200">
-              <span
-                className="block h-full bg-indigo-600 transition-all duration-75"
-                style={{ width: `${Math.round(micLevel * 100)}%` }}
-              />
-            </span>
           </div>
         )}
         <form
@@ -741,7 +586,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-300 bg-white p-2 focus-within:border-indigo-500"
         >
           <select
-            aria-label="Conversation Language"
+            disabled={inCall} aria-label="Conversation Language"
             value={language}
             onChange={(e) => setLanguage(e.target.value as "en" | "ml")}
             className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700"
@@ -762,7 +607,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             className="min-w-[180px] flex-1 px-2 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
           />
 
-          {voiceState === "Connecting" ||
+          {inCall || voiceState === "Connecting" ||
           voiceState === "Listening" ||
           voiceState === "Processing" ||
           voiceState === "Speaking" ? (
@@ -771,7 +616,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               onClick={handleInterruptOrStop}
               className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
             >
-              Stop
+              {inCall ? "End call" : "Stop"}
             </button>
           ) : (
             <button

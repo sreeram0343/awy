@@ -73,13 +73,6 @@ async def test_voice_text_fallback_malayalam():
         assert data["audio_base64"] is None
 
 
-def test_speech_wav_cadence_generator():
-    wav_bytes = voice_service.generate_speech_wav("Hello Apex Motors", sample_rate=16000)
-    assert len(wav_bytes) > 44
-    assert wav_bytes[:4] == b"RIFF"
-    assert wav_bytes[8:12] == b"WAVE"
-
-
 def test_split_text_for_tts_long_response():
     from app.services.elevenlabs_service import split_text_for_tts
 
@@ -150,10 +143,10 @@ def test_websocket_interrupt_and_chunked_audio(monkeypatch):
 
     monkeypatch.setattr(elevenlabs_service, "is_configured", lambda: True)
 
-    async def _mock_tts(text, voice_id=None, model_id=None):
-        return b"ID3MOCKAUDIOBYTES", "audio/mpeg", 15.0
+    async def _mock_tts(text, **kwargs):
+        yield b"ID3MOCKAUDIOBYTES"
 
-    monkeypatch.setattr(elevenlabs_service, "synthesize_speech", _mock_tts)
+    monkeypatch.setattr(elevenlabs_service, "stream_audio", _mock_tts)
 
     client = TestClient(app)
     session = client.post("/api/v1/voice/session", json={"language": "en"}).json()["data"]
@@ -202,12 +195,16 @@ async def test_configured_voice_provider_contracts(monkeypatch):
     def provider(req):
         assert req.headers["xi-api-key"] == "test-key"
         path = req.url.path
-        if path.endswith("/text-to-speech/test-voice"):
+        if path.endswith("/text-to-speech/test-voice/stream"):
             return httpx.Response(200, content=b"ID3-test", headers={"Content-Type": "audio/mpeg"})
         if path.endswith("/models"):
-            return httpx.Response(200, json=[{"model_id": settings.ELEVENLABS_MODEL_ID}])
+            return httpx.Response(200, json=[{"model_id": settings.ELEVENLABS_MODEL_ID, "can_do_text_to_speech": True}])
         if path.endswith("/voices/test-voice"):
-            return httpx.Response(200, json={"voice_id": "test-voice"})
+            return httpx.Response(200, json={"voice_id": "test-voice", "name": "Custom"})
+        if path.endswith("/user/subscription"):
+            return httpx.Response(200, json={"character_count": 10, "character_limit": 20})
+        if path.endswith("/convai/agents/test-agent"):
+            return httpx.Response(200, json={"conversation_config": {"tts": {"voice_id": "test-voice"}}})
         assert req.url.params["agent_id"] == "test-agent"
         if path.endswith("/conversation/token"):
             return httpx.Response(200, json={"token": "ephemeral-token"})
@@ -283,3 +280,96 @@ async def test_transcription_rejects_unsupported_format_and_reports_timeout(monk
         timeout = await client.post("/api/v1/voice/transcribe", json=payload)
         assert timeout.status_code == 504
         transcribe.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_live_stream_locks_voice_across_connections(monkeypatch):
+    import json
+    from contextlib import asynccontextmanager
+    from importlib import import_module
+    from app.core.config import settings
+
+    module = import_module("app.services.elevenlabs_service")
+    svc = module.elevenlabs_service
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "unit-test-secret")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "only-voice")
+    frames = []
+
+    class Socket:
+        async def send(self, data):
+            frames.append(json.loads(data))
+
+        async def recv(self):
+            return json.dumps({"audio": "AQI=", "isFinal": True})
+
+    @asynccontextmanager
+    async def connect(url, additional_headers, **kwargs):
+        assert url.endswith("/only-voice/stream-input?model_id=eleven_multilingual_v2&output_format=pcm_24000")
+        assert additional_headers["xi-api-key"] == "unit-test-secret"
+        yield Socket()
+
+    monkeypatch.setattr(module, "connect", connect)
+    for text in ("Which vehicle?", "What budget?", "Full payment or EMI?"):
+        assert [chunk async for chunk in svc.stream_audio(text, pcm=True)] == [b"\x01\x02"]
+        assert frames[-3]["voice_settings"] == {
+            "stability": .45, "similarity_boost": .85, "style": .2,
+            "use_speaker_boost": True, "speed": 1.0
+        }
+        assert frames[-2] == {"text": text + " ", "flush": True}
+        assert frames[-1] == {"text": ""}
+    for override in ({"voice_id": "other"}, {"model_id": "other"}):
+        audio, _, _, code, _ = await svc.synthesize_speech_detailed("Hello", **override)
+        assert audio is None and code == "override_forbidden"
+
+    async def denied(self):
+        return json.dumps({"error": "permission_denied", "message": "Denied unit-test-secret"})
+
+    monkeypatch.setattr(Socket, "recv", denied)
+    with pytest.raises(module.SpeechError, match="permission_denied") as exc:
+        await anext(svc.stream_audio("Hello", pcm=True))
+    assert "unit-test-secret" not in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_agent_refuses_different_or_overridable_voice(monkeypatch):
+    from app.services.elevenlabs_service import elevenlabs_service as svc
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "configured")
+    monkeypatch.setattr(settings, "ELEVENLABS_AGENT_ID", "test-agent")
+    tts = {"voice_id": "other"}
+    override = {"voice_id": True}
+
+    async def agent(path):
+        return {"conversation_config": {"tts": tts}, "platform_settings": {
+            "overrides": {"conversation_config_override": {"tts": override}}}}
+
+    monkeypatch.setattr(svc, "_get", agent)
+    assert await svc.check_agent() == "agent_voice_mismatch"
+    tts["voice_id"] = "configured"
+    assert await svc.check_agent() == "agent_voice_override_enabled"
+    override["voice_id"] = False
+    assert await svc.check_agent() == "ok"
+
+
+@pytest.mark.asyncio
+async def test_name_mismatch_blocks_stream_before_synthesis(monkeypatch):
+    from app.core.config import settings
+    from app.services.elevenlabs_service import ElevenLabsService, SpeechError
+
+    service = ElevenLabsService()
+    monkeypatch.setattr(settings, "ELEVENLABS_API_KEY", "test-key")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_ID", "configured")
+    monkeypatch.setattr(settings, "ELEVENLABS_VOICE_NAME", "Expected")
+    requests = []
+
+    async def metadata(path):
+        requests.append(path)
+        return {"voice_id": "configured", "name": "Different" if len(requests) == 1 else "Expected"}
+
+    monkeypatch.setattr(service, "_get", metadata)
+    with pytest.raises(SpeechError, match="voice name"):
+        await anext(service.stream_audio("Hello"))
+    await service.verify_identity()
+    await service.verify_identity()
+    assert requests == ["voices/configured", "voices/configured"]
