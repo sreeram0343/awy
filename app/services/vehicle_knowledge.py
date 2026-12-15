@@ -199,17 +199,6 @@ class VehicleKnowledgeEngine:
                 return v
         return None
 
-    def get_available_catalog_summary(self) -> str:
-        models = [f"{v['make']} {v['model']}" for v in self._catalog]
-        # Deduplicate while preserving order
-        seen = set()
-        unique_models = []
-        for m in models:
-            if m not in seen:
-                seen.add(m)
-                unique_models.append(m)
-        return ", ".join(unique_models)
-
     def match_vehicles_in_text(self, text: str) -> List[Dict[str, Any]]:
         text_lower = text.lower()
         matched = []
@@ -313,16 +302,13 @@ class VehicleKnowledgeEngine:
         # 1. Check for unsupported / external vehicle queries first
         unsupported = self.detect_unsupported_vehicle_query(text_lower)
         if unsupported:
-            catalog_summary = self.get_available_catalog_summary()
             if is_malayalam:
                 resp = (
                     f"ക്ഷമിക്കണം, {unsupported} നിലവിൽ ഞങ്ങളുടെ വെരിഫൈഡ് ഇൻവെന്ററിയിൽ ലഭ്യമല്ല. "
-                    f"ഞങ്ങളുടെ വെരിഫൈഡ് കാറ്റലോഗിൽ ലഭ്യമായ മോഡലുകൾ: {catalog_summary}."
                 )
             else:
                 resp = (
                     f"We do not currently have the {unsupported} in our verified inventory. "
-                    f"Our verified catalog currently covers: {catalog_summary}."
                 )
             tool_trace = {
                 "tool_name": "verify_inventory_catalog",
@@ -346,19 +332,6 @@ class VehicleKnowledgeEngine:
                 prev_vehicle = self.get_vehicle_by_id(last_vehicle_id)
                 if prev_vehicle:
                     matched_vehicles = [prev_vehicle]
-
-        # 4. Filter queries (e.g. "show me electric cars", "ev range", "7 seater")
-        if not matched_vehicles:
-            if "electric" in text_lower or "ev" in text_lower:
-                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") in {"Electric", "EV"}]
-            elif "hybrid" in text_lower:
-                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") == "Hybrid"]
-            elif "diesel" in text_lower:
-                matched_vehicles = [v for v in self._catalog if v.get("fuel_type") == "Diesel"]
-            elif "7 seater" in text_lower or "7-seater" in text_lower:
-                matched_vehicles = [v for v in self._catalog if v.get("seating_capacity") == 7]
-            elif "suv" in text_lower:
-                matched_vehicles = self._catalog[:3]
 
         if not matched_vehicles:
             # Query is not automotive or vehicle specific

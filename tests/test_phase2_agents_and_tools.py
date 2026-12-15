@@ -107,7 +107,7 @@ async def test_langgraph_master_acceptance_journey_and_checkpoint_resume(tmp_pat
                 "/api/v1/agents/turn",
                 json={
                     "conversation_id": "master-conv-1",
-                    "user_input": "15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള നല്ല സുരക്ഷയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
+                    "user_input": "Show matching vehicles. 15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള നല്ല സുരക്ഷയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
                     "language": "ml",
                     "dealership_id": "apex-kerala-01",
                 },

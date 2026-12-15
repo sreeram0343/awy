@@ -42,7 +42,7 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
         "/api/v1/agents/turn",
         json={
             "conversation_id": conv_id,
-            "user_input": "I need an automatic family car under 15 lakh. I drive around 50 kilometres every day.",
+            "user_input": "Show matching vehicles. I need an automatic family car under 15 lakh. I drive around 50 kilometres every day.",
             "language": "en",
         },
     )

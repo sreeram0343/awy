@@ -425,7 +425,6 @@ class VoiceService:
             try:
                 # Format retrieved vehicle records for grounding
                 grounding_context = vehicle_knowledge.format_vehicle_context_for_llm(v_vehicles)
-                catalog_summary = vehicle_knowledge.get_available_catalog_summary()
 
                 system_prompt = (
                     "You are AWY (Agent With You), a precision automotive AI assistant platform. "
@@ -433,7 +432,7 @@ class VoiceService:
                     "CRITICAL ZERO-HALLUCINATION RULES:\n"
                     "1. For vehicle specifications, prices, variants, features, and availability, you MUST base your response ONLY on the provided verified vehicle records below.\n"
                     "2. NEVER fabricate, estimate, or hallucinate numbers, prices, ranges, or specs.\n"
-                    "3. If the user asks about a vehicle or feature NOT in the verified inventory, explicitly state: 'We do not currently have [vehicle] in our verified inventory. Our verified catalog currently covers: " + catalog_summary + ".'\n"
+                    "3. If a record is missing, say it is unavailable. Never list inventory.\n"
                     "4. Keep spoken responses concise, insightful, natural, and helpful (1-3 sentences). When comparing vehicles side by side, begin with 'Comparing <Vehicle A> and <Vehicle B>:'.\n\n"
                     f"VERIFIED INVENTORY GROUNDING DATA:\n{grounding_context}"
                 )
@@ -484,73 +483,8 @@ class VoiceService:
                 session.conversation_history.append({"role": "assistant", "content": v_resp})
             return v_resp, v_vehicles, v_tool, memory
 
-        # 4. Process non-vehicle domain intents through deterministic agent engine
-        resp_text, vehicles, tool_trace = self._local_agent_reasoning(text_lower, is_malayalam, start_time)
-
-        if session:
-            session.conversation_history.append({"role": "assistant", "content": resp_text})
-
-        return resp_text, vehicles, tool_trace, memory
-
-    def _local_agent_reasoning(
-        self, text: str, is_malayalam: bool, start_time: float
-    ) -> Tuple[str, List[Dict[str, Any]], Optional[Dict[str, Any]]]:
-        """
-        Automotive-only deterministic consultation fallback (English and Malayalam).
-        """
-        from app.services.financial.emi_engine import emi_engine
-
-        # 1. Automotive Financing / EMI intent using deterministic emi_engine
-        if any(w in text for w in ["emi", "finance", "loan", "പലിശ", "ലോൺ", "calculator"]):
-            calc = emi_engine.calculate_emi(
-                total_price=1300000.0,
-                down_payment=300000.0,
-                tenure_months=60,
-                annual_interest_rate=9.5,
-                include_schedule=False,
-            )
-            emi_val = f"₹{calc['monthly_emi']:,.0f}"
-            interest_val = f"₹{calc['total_interest']:,.0f}"
-            if is_malayalam:
-                resp = f"ഇൻഡിക്കേറ്റീവ് കണക്കുകൂട്ടൽ പ്രകാരം ₹10,00,000 ലോണിന് 9.5% വാർഷിക പലിശ നിരക്കിൽ 5 വർഷത്തേക്ക് പ്രതിമാസം ഏകദേശം {emi_val} EMI വരും (ആകെ പലിശ {interest_val})."
-            else:
-                resp = f"Using our deterministic reducing-balance EMI engine, an indicative ₹10,00,000 loan at 9.5% p.a. over 60 months is {emi_val}/month (total interest {interest_val}). Select any vehicle in Finance & EMI for exact on-road figures."
-            tool_trace = {
-                "tool_name": "calculate_emi",
-                "status": "success",
-                "input_parameters": {"principal_inr": 1000000, "annual_interest_rate": 9.5, "tenure_months": 60},
-                "output_summary": f"Indicative EMI {emi_val}/month | Total Interest {interest_val}",
-                "latency_ms": round((time.time() - start_time) * 1000, 2),
-            }
-            return resp, [], tool_trace
-
-        # 2. Automotive Greetings
-        if any(w in text for w in ["hello", "hi", "hey", "നമസ്കാരം", "ഹലോ", "good morning", "good evening"]):
-            catalog_summary = vehicle_knowledge.get_available_catalog_summary()
-            if is_malayalam:
-                resp = f"നമസ്കാരം! ഞാൻ AWY, നിങ്ങളുടെ ഓട്ടോമോട്ടീവ് അസിസ്റ്റന്റാണ്. ഞങ്ങളുടെ വെരിഫൈഡ് കാറ്റലോഗിലെ വാഹനങ്ങൾ ({catalog_summary}) തിരയാനോ താരതമ്യം ചെയ്യാനോ EMI കണക്കാക്കാനോ ടെസ്റ്റ് ഡ്രൈവ് ബുക്ക് ചെയ്യാനോ സഹായിക്കാം."
-            else:
-                resp = f"Hello! I am AWY, your automotive consultant. I can help you discover verified vehicles ({catalog_summary}), compare models, calculate indicative on-road prices and EMI, or request a test drive. What kind of vehicle are you looking for?"
-            return resp, [], None
-
-        # 3. Default automotive scope guidance (refuses off-topic non-automotive tasks)
-        if is_malayalam:
-            resp = "ഞാൻ AWY ഓട്ടോമോട്ടീവ് അസിസ്റ്റന്റാണ്. കാറുകളും ബൈക്കുകളും കണ്ടെത്താനും, സ്പെസിഫിക്കേഷനുകൾ താരതമ്യം ചെയ്യാനും, ഓൺ-റോഡ് വിലയും EMI-യും കണക്കാക്കാനും, ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥിക്കാനും എന്നോട് ചോദിക്കാം."
-        else:
-            resp = "I am AWY, your automotive sales consultant. I can help you discover cars or motorcycles by budget and fuel type, compare verified specifications, calculate indicative on-road pricing and EMI, or submit a test-drive request."
-        return resp, [], None
-
-    def _demo_vehicles(self) -> List[Dict[str, Any]]:
-        """
-        Returns full verified inventory as single source of truth.
-        """
-        return vehicle_knowledge.get_inventory()
-
-    def _get_contextual_vehicles(self, text: str) -> List[Dict[str, Any]]:
-        matched = vehicle_knowledge.match_vehicles_in_text(text)
-        if matched:
-            return matched
-        return self._demo_vehicles()[:2]
+        reply = "ഏത് മോഡലിനെക്കുറിച്ചാണ് ചോദിക്കുന്നത്?" if is_malayalam else "Which model do you mean?"
+        return reply, [], None, memory
 
 
 voice_service = VoiceService()

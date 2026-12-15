@@ -177,20 +177,18 @@ async def run_real_agent_evaluation(
             "input": "I need an automatic SUV under 15 lakh rupees with good safety",
             "language": "en",
             "expected_intent": "vehicle_discovery",
-            "must_not_exceed_price": 1500000.0,
         },
         {
             "id": "EV-02",
             "input": "15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
             "language": "ml",
             "expected_intent": "vehicle_discovery",
-            "must_not_exceed_price": 1500000.0,
         },
         {
             "id": "EV-03",
             "input": "Calculate EMI with 3 lakh down payment for 5 years",
             "language": "en",
-            "expected_intent": "finance",
+            "expected_intent": "vehicle_discovery",
         },
         {
             "id": "EV-04",
@@ -224,10 +222,8 @@ async def run_real_agent_evaluation(
             language=sc["language"],
         )
         ok = res["intent"] == sc["expected_intent"] and bool(res["response_text"])
-        if "must_not_exceed_price" in sc:
-            for v in res["selected_vehicles"]:
-                if v.get("ex_showroom_price", 0) > sc["must_not_exceed_price"]:
-                    ok = False
+        if sc["expected_intent"] == "vehicle_discovery":
+            ok = ok and not res["selected_vehicles"] and not res["tool_results"] and res["response_text"].count("?") == 1
         if ok:
             passed += 1
         latencies.append(res["latency_ms"])

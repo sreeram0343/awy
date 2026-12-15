@@ -50,7 +50,8 @@ async def test_voice_text_fallback_english():
         assert len(data["response_text"]) > 10
         assert data["audio_provider"] == "unconfigured"
         assert data["audio_base64"] is None
-        assert len(data["recommended_vehicles"]) > 0
+        assert data["recommended_vehicles"] == []
+        assert "budget" in data["response_text"]
 
 
 @pytest.mark.asyncio

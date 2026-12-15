@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.checkpointer import sql_checkpoint_store
+from app.agents import discovery
 from app.agents.state import AWYGraphState
 from app.core.logging import logger
 from app.models.agent_ops import AgentRun
@@ -104,13 +105,13 @@ def _classify_intent(text: str) -> str:
         return "appointment_coordination"
     if any(k in t for k in ["service due", "next service", "when should i service", "service my vehicle", "maintenance", "warranty", "recall", "brake fail", "airbag warning", "smoke from", "സർവീസ്", "വാറന്റി"]):
         return "ownership_support"
-    if any(k in t for k in ["human", "agent", "representative", "manager", "call me", "talk to someone", "staff"]):
+    if any(k in t for k in ["human", "advisor", "agent", "representative", "manager", "call me", "talk to someone", "staff"]):
         return "human_handoff"
     if any(k in t for k in ["emi", "loan", "finance", "on-road", "on road", "down payment", "installment", "ഇഎംഐ", "ലോൺ"]):
         return "finance"
-    if any(k in t for k in ["compare", "vs", "versus", "difference", "താരതമ്യം"]):
+    if any(k in t for k in ["compare", " vs ", "versus", "difference", "താരതമ്യം"]):
         return "vehicle_comparison"
-    if any(k in t for k in ["interested in buying", "quote", "callback", "contact me", "buy within", "lead"]):
+    if any(k in t for k in ["quote", "callback", "contact me", "buy within", "lead"]):
         return "lead_qualification"
     if any(k in t for k in ["should i buy", "worth it", "pros and cons", "suitable", "recommend between", "advice"]):
         return "customer_advocacy"
@@ -145,7 +146,33 @@ class AWYOrchestrator:
 
             text = state.get("user_input", "")
             intent = _classify_intent(text)
-            reqs = _extract_requirements(text, state.get("customer_requirements") or {})
+            prior = state.get("customer_requirements") or {}
+            t = text.lower()
+            explicit_matches = bool(re.search(r"\b(show|list|find) (?:me )?(?:matching vehicles|matches|matching cars)\b", t))
+            if explicit_matches and intent in {"vehicle_discovery", "general", "vehicle_knowledge", "finance"}:
+                intent = "vehicle_discovery"
+            elif intent in {"general", "vehicle_discovery", "finance", "customer_advocacy", "vehicle_knowledge"}:
+                selected = state.get("selected_vehicles")
+                specific = (
+                    (intent == "finance" and selected and re.search(r"calculate|estimate|on.road", t))
+                    or (intent == "customer_advocacy" and selected)
+                    or (intent == "vehicle_knowledge" and re.search(r"creta|nexon|xuv700|punch|vitara", t))
+                )
+                if not specific:
+                    reqs = discovery.collect(text, prior)
+                    ml = _is_malayalam(text, state.get("language", "en"))
+                    reply = discovery.respond(reqs, ml)
+                    if re.search(r"\b(web search|search (?:the )?(?:web|internet|online)|google it|look online)\b", t):
+                        reply = ("ലൈവ് വെബ് തിരയൽ ലഭ്യമല്ല. " if ml else "Live web search isn't available here. ") + reply
+                    return {
+                        "step_count": step, "current_intent": "vehicle_discovery",
+                        "customer_requirements": reqs, "budget": reqs.get("max_price"),
+                        "active_agent": "vehicle_discovery", "route_target": "verification_handoff",
+                        "selected_vehicles": [], "final_response": reply,
+                    }
+            reqs = _extract_requirements(text, prior) if intent in {"vehicle_discovery", "finance"} else prior
+            if intent == "vehicle_discovery":
+                reqs = {k: v for k, v in reqs.items() if v != "Open"}
             budget = reqs.get("max_price") or state.get("budget")
 
             route_map = {
@@ -283,11 +310,8 @@ class AWYOrchestrator:
             selected = list(state.get("selected_vehicles") or [])
             tool_results = list(state.get("tool_results") or [])
 
-            if not selected:
-                selected = (await catalog_service.list_vehicles(db, dealership_id=state["dealership_id"], limit=2))[:1]
-
-            down_payment = float(reqs.get("down_payment", 300000.0))
-            tenure_months = int(reqs.get("tenure_months", 60))
+            down_payment = float(reqs.get("down_payment") or 0)
+            tenure_months = int(reqs.get("tenure_months") or 60)
             estimates: List[Dict[str, Any]] = []
 
             for veh in selected[:2]:
@@ -299,7 +323,7 @@ class AWYOrchestrator:
                         "state_code": "KL",
                         "down_payment": down_payment,
                         "tenure_months": tenure_months,
-                        "annual_interest_rate": 9.5,
+                        "annual_interest_rate": reqs.get("rate", 9.5),
                         "dealership_id": state["dealership_id"],
                     },
                     ctx,
@@ -444,9 +468,6 @@ class AWYOrchestrator:
         async def customer_advocacy_node(state: AWYGraphState) -> Dict[str, Any]:
             reqs = state.get("customer_requirements") or {}
             selected = list(state.get("selected_vehicles") or [])
-            if not selected:
-                selected = await catalog_service.list_vehicles(db, dealership_id=state["dealership_id"], limit=3)
-
             daily_km = float(reqs.get("daily_km") or 0.0)
             notes = []
             if daily_km > 0:
@@ -632,6 +653,8 @@ class AWYOrchestrator:
                     "tool_results": tool_results,
                 }
 
+            if intent == "vehicle_discovery" and state.get("final_response"):
+                return {"execution_status": "completed"}
             if intent == "vehicle_discovery":
                 if not selected:
                     msg = (

@@ -1,3 +1,4 @@
+import re
 import json
 from uuid import UUID
 from pydantic import ValidationError
@@ -53,28 +54,19 @@ async def _run_automotive_turn(
             UUID(customer_id)
         except ValueError:
             raise HTTPException(422, "Invalid customer identifier") from None
-    t_low = text.lower()
-    is_orchestrated = any(
-        k in t_low
-        for k in [
-            "compare those", "compare these", "compare them", "compare the first",
-            "താരതമ്യം", "family car", "recommend a", "find the right", "commuting",
-            "under", "below", "budget", "automatic", "emi", "loan", "down payment",
-            "test drive", "service appointment", "book service", "schedule service",
-            "appointment", "human", "advisor", "staff", "manager",
-            "should i buy", "worth it", "pros and cons", "every day", "daily",
-            "service due", "next service", "when should i service", "service my vehicle",
-            "warranty", "recall", "complaint", "poor service", "poor dealership",
-            "bad service", "brake fail", "airbag warning",
-            "compare the", "compare first", "compare these", "which is better",
-            "താഴെ", "ഓട്ടോമാറ്റിക്", "ഇഎംഐ", "ലോൺ", "ടെസ്റ്റ് ഡ്രൈവ്", "സർവീസ്", "വാറന്റി", "പരാതി",
-        ]
+    # Only explicit model facts use the inventory and its pronoun context.
+    # All short answers must reach the same checkpoint as the original question.
+    facts = re.search(
+        r"\b(tell me about|price of|compare|versus|vs)\b|മൈലേജ്|വില"
+        r"|\b(what|how|its|does|show)\b.*\b(specs?|boot space|airbags?|mileage|range|price)\b"
+        r"|\b(creta|nexon|xuv700|punch|vitara|swift)\b.*\b(price|mileage|range|specs?)\b",
+        text.lower(),
     )
-
     if db is not None:
         try:
-            await vehicle_knowledge.sync_from_db(db)
-            if is_orchestrated:
+            if facts and not re.search(r"compare (these|those|them|the first)|search (the )?web", text.lower()):
+                await vehicle_knowledge.sync_from_db(db)
+            else:
                 lg_res = await awy_orchestrator.run_turn(
                     db=db,
                     conversation_id=session_id,
@@ -96,14 +88,17 @@ async def _run_automotive_turn(
                     else None
                 )
                 selected = lg_res.get("selected_vehicles") or []
-                spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
-                    user_text=text,
-                    language=language,
-                    draft_response=lg_res["response_text"],
-                    selected_vehicles=selected,
-                    intent=lg_res.get("intent"),
-                    session_id=session_id,
-                )
+                spoken_text = lg_res["response_text"]
+                refine = lg_res["intent"] != "vehicle_discovery"
+                if refine:
+                    spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
+                        user_text=text,
+                        language=language,
+                        draft_response=lg_res["response_text"],
+                        selected_vehicles=selected,
+                        intent=lg_res.get("intent"),
+                        session_id=session_id,
+                    )
                 return (
                     spoken_text,
                     selected,
@@ -112,7 +107,7 @@ async def _run_automotive_turn(
                         "active_agent": lg_res["active_agent"],
                         "user_intent": lg_res["intent"],
                         "execution_status": lg_res["status"],
-                        "llm_provider": settings.LLM_PROVIDER if voice_service.gemini_client else "deterministic",
+                        "llm_provider": settings.LLM_PROVIDER if refine and voice_service.gemini_client else "deterministic",
                     },
                 )
         except Exception as exc:
