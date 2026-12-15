@@ -27,3 +27,9 @@ class AWYGraphState(TypedDict, total=False):
     route_target: str
     advocacy_notes: List[str]
     needs_handoff: bool
+    web_search: bool
+    web_search_results: List[Dict[str, Any]]
+    web_search_error: Optional[str]
+    web_search_enabled: bool
+    web_search_results: List[Dict[str, Any]]
+    web_search_error: Optional[str]

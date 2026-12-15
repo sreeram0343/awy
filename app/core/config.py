@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     DEFAULT_LANGUAGE: str = "en"
     VOICE_SAMPLE_RATE: int = 16000
 
+    # Web Search Configuration (Tavily, Serper, or DuckDuckGo fallback)
+    WEB_SEARCH_PROVIDER: str = "auto"  # auto | tavily | serper | duckduckgo
+    TAVILY_API_KEY: Optional[str] = None
+    SERPER_API_KEY: Optional[str] = None
+    WEB_SEARCH_MAX_RESULTS: int = 5
+    WEB_SEARCH_TIMEOUT_SECONDS: float = 10.0
+
     # ElevenLabs TTS Configuration (Agent ID is optional and not required for TTS-only mode)
     ELEVENLABS_API_KEY: Optional[str] = None
     ELEVENLABS_VOICE_ID: Optional[str] = None

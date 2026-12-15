@@ -14,6 +14,8 @@ from app.db.session import get_db
 from app.models.agent_ops import AgentRun, ApprovalRequest, AuditLog
 from app.models.staff import StaffCredential
 from app.schemas.health import APIEnvelope
+from app.services.web_search_service import WebSearchResponse, web_search_service
+from app.services.web_search_service import WebSearchResponse, web_search_service
 from app.tools.registry import ExecutionContext, tool_executor, tool_registry
 
 router = APIRouter()
@@ -28,6 +30,18 @@ class AgentTurnRequest(BaseModel):
     consent_given: bool = False
     customer_profile: Optional[Dict[str, Any]] = None
     appointment_request: Optional[Dict[str, Any]] = None
+    web_search: bool = False
+
+
+class WebSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    max_results: int = Field(5, ge=1, le=10)
+    web_search: bool = False
+
+
+class WebSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    max_results: int = Field(default=5, ge=1, le=10)
 
 
 class ApprovalDecisionRequest(BaseModel):
@@ -52,8 +66,19 @@ async def run_agent_turn(
         consent_given=payload.consent_given,
         customer_profile=payload.customer_profile,
         appointment_request=payload.appointment_request,
+        web_search=payload.web_search,
     )
     return APIEnvelope[Dict[str, Any]](data=result)
+
+
+@router.post("/web-search", response_model=APIEnvelope[WebSearchResponse])
+async def run_web_search(payload: WebSearchRequest):
+    """Execute a direct web search query and return structured source results."""
+    result = await web_search_service.search(
+        query=payload.query,
+        max_results=payload.max_results,
+    )
+    return APIEnvelope[WebSearchResponse](data=result)
 
 
 @router.get("/runs", response_model=APIEnvelope[List[Dict[str, Any]]])

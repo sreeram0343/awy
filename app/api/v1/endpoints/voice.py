@@ -40,6 +40,7 @@ async def _run_automotive_turn(
     db: AsyncSession,
     customer_id: Optional[str] = None,
     consent_given: bool = False,
+    web_search: bool = False,
 ):
     if customer_id:
         try:
@@ -54,6 +55,7 @@ async def _run_automotive_turn(
             language=language,
             customer_id=customer_id,
             consent_given=consent_given,
+            web_search=web_search,
         )
         first_tool = lg_res["tool_results"][0] if lg_res.get("tool_results") else None
         tool_trace = (
@@ -68,7 +70,7 @@ async def _run_automotive_turn(
             else None
         )
         spoken_text = lg_res["response_text"]
-        refine = lg_res["intent"] != "vehicle_discovery"
+        refine = lg_res["intent"] not in ("vehicle_discovery", "web_search")
         if refine:
             spoken_text = await voice_service.refine_orchestrated_reply_with_gemini(
                 user_text=text,
@@ -85,6 +87,9 @@ async def _run_automotive_turn(
                 "user_intent": lg_res["intent"],
                 "execution_status": lg_res["status"],
                 "llm_provider": settings.LLM_PROVIDER if refine and voice_service.gemini_client else "deterministic",
+                "web_search_used": lg_res.get("web_search_used", False),
+                "web_search_results": lg_res.get("web_search_results") or [],
+                "web_search_error": lg_res.get("web_search_error"),
             },
         )
     except Exception as exc:
@@ -170,6 +175,7 @@ async def text_query_fallback(
         db=db,
         customer_id=payload.customer_id,
         consent_given=payload.consent_given,
+        web_search=getattr(payload, "web_search", False),
     )
 
     # Synthesize speech audio via configured TTS provider (or return honest provider status when unavailable)
@@ -302,6 +308,7 @@ async def run_voice_agent_tool(
         db=db,
         customer_id=payload.customer_id,
         consent_given=payload.consent_given,
+        web_search=getattr(payload, "web_search", False),
     )
     return APIEnvelope[Dict[str, Any]](
         data={

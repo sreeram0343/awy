@@ -13,6 +13,13 @@ export type VoiceLifecycleState =
   | "Interrupted"
   | "Error";
 
+export interface WebSearchSource {
+  title: string;
+  snippet: string;
+  url: string;
+  source_name: string;
+}
+
 export interface ConversationTurn {
   id: string;
   sender: "user" | "assistant";
@@ -20,6 +27,8 @@ export interface ConversationTurn {
   timestamp: string;
   intent?: string;
   feedbackRating?: "positive" | "negative";
+  webSearchSources?: WebSearchSource[];
+  webSearchError?: string;
 }
 
 interface AutomotiveAssistantProps {
@@ -102,6 +111,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const mutedRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false);
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -348,6 +358,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             synthesize_audio: !mutedRef.current,
             language,
             customer_id: linkedCustomerId || null,
+            web_search: webSearchEnabled,
           }),
         });
         window.clearTimeout(timeoutId);
@@ -366,6 +377,10 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           text: respText,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           intent: data.session_memory?.user_intent,
+          webSearchSources: Array.isArray(data.session_memory?.web_search_results)
+            ? data.session_memory.web_search_results
+            : undefined,
+          webSearchError: data.session_memory?.web_search_error || undefined,
         });
 
         playAudioIfAvailable(
@@ -395,7 +410,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         });
       }
     },
-    [language, onAppendTurn, playAudioIfAvailable, sessionId, stopPlayback]
+    [language, onAppendTurn, playAudioIfAvailable, sessionId, stopPlayback, webSearchEnabled]
   );
 
   useEffect(() => {
@@ -685,7 +700,35 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                       : "border border-slate-200 bg-white text-slate-800"
                   }`}
                 >
-                  <p>{turn.text}</p>
+                  <p className="whitespace-pre-line">{turn.text}</p>
+                  {turn.sender === "assistant" && turn.webSearchSources && turn.webSearchSources.length > 0 && (
+                    <div className="mt-3 border-t border-slate-100 pt-2.5">
+                      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        {language === "ml" ? "വെബ് ഉറവിടങ്ങൾ" : "Web Sources"}
+                      </p>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {turn.webSearchSources.map((src, idx) => (
+                          <a
+                            key={`${turn.id}-src-${idx}`}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group flex flex-col rounded-lg border border-slate-200 bg-slate-50/70 p-2 text-left transition-colors hover:border-indigo-300 hover:bg-indigo-50/40"
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="truncate text-[11px] font-semibold text-indigo-700 group-hover:underline">
+                                [{idx + 1}] {src.title}
+                              </span>
+                              <span className="shrink-0 rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500 ring-1 ring-slate-200">
+                                {src.source_name}
+                              </span>
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[11px] text-slate-600">{src.snippet}</p>
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-1.5 flex items-center justify-between gap-4 text-[11px] opacity-75">
                     <span>{turn.timestamp}</span>
                     {turn.sender === "assistant" && (
@@ -749,6 +792,25 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             <option value="en">EN</option>
             <option value="ml">മലയാളം</option>
           </select>
+
+          <button
+            type="button"
+            onClick={() => setWebSearchEnabled((prev) => !prev)}
+            aria-pressed={webSearchEnabled}
+            aria-label="Toggle Web Search"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-semibold transition-colors ${
+              webSearchEnabled
+                ? "border-indigo-300 bg-indigo-50 text-indigo-700"
+                : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+            </svg>
+            <span>{language === "ml" ? "വെബ് തിരയൽ" : "Web Search"}</span>
+          </button>
 
           <input
             type="text"

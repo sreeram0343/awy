@@ -26,6 +26,7 @@ class VoiceTextRequest(BaseModel):
     language: Literal["en", "ml"] = "en"
     customer_id: Optional[str] = None
     consent_given: bool = Field(False, strict=True)
+    web_search: bool = False
 
 
 class VoiceTranscribeRequest(BaseModel):

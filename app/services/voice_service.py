@@ -374,5 +374,71 @@ class VoiceService:
             logger.warning("Automotive fact lookup unavailable: %s", type(exc).__name__)
         return unavailable
 
+    async def answer_with_web_search(
+        self,
+        question: str,
+        results: List[Dict[str, str]],
+        prior_results: Optional[List[Dict[str, str]]] = None,
+        ml: bool = False,
+    ) -> str:
+        """Summarize retrieved web search results with inline citations."""
+        active_results = results or prior_results or []
+        if not active_results:
+            return (
+                "വെബ് തിരയലിൽ പ്രസക്തമായ ഫലങ്ങളൊന്നും ലഭിച്ചില്ല. ദയവായി മറ്റൊരു ചോദ്യം ശ്രമിക്കുക."
+                if ml
+                else "I couldn't find relevant web search results for that query. Please try rephrasing your question."
+            )
+
+        context_lines = []
+        for idx, item in enumerate(active_results, start=1):
+            title = item.get("title", "Source")
+            source_name = item.get("source_name", "Web")
+            url = item.get("url", "")
+            snippet = item.get("snippet", "")
+            context_lines.append(f"[{idx}] {title} ({source_name}) - {url}\n{snippet}")
+        context_block = "\n\n".join(context_lines)
+
+        if self.gemini_client:
+            try:
+                prompt = (
+                    f"User Question: {question}\n\n"
+                    f"Retrieved Web Search Results:\n{context_block}"
+                )
+                result = await asyncio.wait_for(
+                    self.gemini_client.aio.models.generate_content(
+                        model=settings.GEMINI_MODEL,
+                        contents=prompt,
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=(
+                                "You are AWY, a helpful AI assistant. Answer the user's question clearly and "
+                                "conversationally using the retrieved web search results. "
+                                "Include inline source citations like [1], [2] corresponding to the numbered sources. "
+                                "Explicitly distinguish between facts retrieved from the web results and any general "
+                                "knowledge you add. If the web results do not fully answer the question, say so honestly. "
+                                "Respond in " + ("Malayalam." if ml else "English.")
+                            ),
+                        ),
+                    ),
+                    timeout=15,
+                )
+                if result.text and result.text.strip():
+                    return result.text.strip()
+            except Exception as exc:
+                logger.warning("Gemini web search synthesis failed: %s", type(exc).__name__)
+
+        # Deterministic fallback when Gemini is unconfigured or unavailable
+        intro = (
+            "വെബ് തിരയലിൽ നിന്ന് ലഭിച്ച വിവരങ്ങൾ:"
+            if ml
+            else "Here is what I found from the web:"
+        )
+        bullets = [
+            f"- {item.get('snippet', '').strip()} [{idx}]"
+            for idx, item in enumerate(active_results[:3], start=1)
+            if item.get("snippet")
+        ]
+        return f"{intro}\n\n" + "\n".join(bullets)
+
 
 voice_service = VoiceService()

@@ -15,8 +15,11 @@ from app.core.logging import logger
 from app.models.agent_ops import AgentRun
 from app.models.customer import Customer
 from app.services.voice_service import voice_service
+from app.services.web_search_service import web_search_service
 from app.services.memory_service import memory_service
 from app.services.ownership_service import ownership_service
+from app.services.web_search_service import web_search_service
+from app.services.web_search_service import web_search_service
 from app.tools.registry import ExecutionContext, sanitize_untrusted_text, tool_executor
 
 
@@ -57,6 +60,37 @@ class AWYOrchestrator:
                 }
 
             text = state.get("user_input", "")
+            if state.get("web_search"):
+                ml = _is_malayalam(text, state.get("language", "en"))
+                prior_evidence = state.get("retrieved_evidence") or []
+                search_resp = await web_search_service.search(text)
+                results_dicts = [r.model_dump() for r in search_resp.results]
+                if search_resp.error and not results_dicts:
+                    reply = (
+                        f"വെബ് തിരയൽ പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല: {search_resp.error}"
+                        if ml
+                        else f"I couldn't complete the web search right now: {search_resp.error}"
+                    )
+                else:
+                    reply = await voice_service.answer_with_web_search(
+                        question=text,
+                        results=results_dicts,
+                        prior_results=prior_evidence,
+                        ml=ml,
+                    )
+                return {
+                    "step_count": step,
+                    "current_intent": "web_search",
+                    "customer_requirements": state.get("customer_requirements") or {},
+                    "budget": state.get("budget"),
+                    "retrieved_evidence": results_dicts if results_dicts else prior_evidence,
+                    "web_search_results": results_dicts,
+                    "web_search_error": search_resp.error,
+                    "active_agent": "web_search",
+                    "route_target": "verification_handoff",
+                    "final_response": reply,
+                }
+
             intent = _classify_intent(text)
             prior = state.get("customer_requirements") or {}
             if intent == "vehicle_discovery":
@@ -415,6 +449,8 @@ class AWYOrchestrator:
                     msg = (
                         "I want to make sure your service concern is tracked properly. Please share or link your customer name and phone number in Ownership Support or Preferences so I can log a formal complaint for dealership resolution."
                     )
+            elif state.get("current_intent") == "web_search" and state.get("final_response"):
+                msg = state["final_response"]
             elif advocacy:
                 msg = " ".join(advocacy)
             else:
@@ -472,6 +508,7 @@ class AWYOrchestrator:
         consent_given: bool = False,
         customer_profile: Optional[Dict[str, Any]] = None,
         appointment_request: Optional[Dict[str, Any]] = None,
+        web_search: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         parsed_customer = uuid.UUID(customer_id) if customer_id else None
@@ -514,7 +551,7 @@ class AWYOrchestrator:
             "current_intent": prior.get("current_intent", "general"),
             "customer_requirements": prior.get("customer_requirements") or {},
             "budget": prior.get("budget"),
-            "retrieved_evidence": [],
+            "retrieved_evidence": prior.get("retrieved_evidence") or [],
             "tool_results": [],
             "pending_approvals": prior.get("pending_approvals") or [],
             "execution_status": "running",
@@ -530,6 +567,15 @@ class AWYOrchestrator:
             "appointment_request": appointment_request or {},
             "advocacy_notes": [],
             "needs_handoff": False,
+            "web_search": web_search,
+            "web_search_results": [],
+            "web_search_error": None,
+            "web_search": web_search,
+            "web_search_results": [],
+            "web_search_error": None,
+            "web_search": web_search,
+            "web_search_results": [],
+            "web_search_error": None,
         }
 
         compiled = self._build_graph(db, ctx)
@@ -584,6 +630,15 @@ class AWYOrchestrator:
             "response_text": run.output_text,
             "tool_results": final_state.get("tool_results") or [],
             "retrieved_evidence": final_state.get("retrieved_evidence") or [],
+            "web_search_used": bool(web_search),
+            "web_search_results": final_state.get("web_search_results") or [],
+            "web_search_error": final_state.get("web_search_error"),
+            "web_search_used": bool(web_search),
+            "web_search_results": final_state.get("web_search_results") or [],
+            "web_search_error": final_state.get("web_search_error"),
+            "web_search_used": bool(web_search),
+            "web_search_results": final_state.get("web_search_results") or [],
+            "web_search_error": final_state.get("web_search_error"),
             "latency_ms": elapsed_ms,
         }
 
