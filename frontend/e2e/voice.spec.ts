@@ -61,7 +61,6 @@ test("a spoken answer continues the same plan as typed answers", async ({ page }
         start() {
           this.onstart();
           this.onresult({ results: [{ isFinal: true, 0: { transcript: "petrol automatic" } }] });
-          this.onend();
         }
         abort() {}
       },
@@ -76,4 +75,95 @@ test("a spoken answer continues the same plan as typed answers", async ({ page }
   await page.getByLabel("Speak to AWY").click();
   await expect(page.getByText(/How would you use it/)).toBeVisible();
   await expect(page.getByText("petrol automatic", { exact: true })).toHaveCount(1);
+});
+
+test("continuous calls drain PCM, interrupt, reconnect and reject stale audio", async ({ page }) => {
+  await page.addInitScript(() => {
+    const root = document.createElement("div"); window.addEventListener("DOMContentLoaded", () => document.body.append(root)); root.id = "audio-test";
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const meter = this.context.createAnalyser();
+      this.connect(meter);
+      const timer = setInterval(() => {
+        const samples = new Float32Array(meter.fftSize);
+        meter.getFloatTimeDomainData(samples);
+        if (samples.some(sample => sample > 0.1)) {
+          root.dataset.signal = String(performance.now() - Number(root.dataset.input));
+          clearInterval(timer);
+        }
+      }, 10);
+      this.addEventListener("ended", () => clearInterval(timer));
+      root.dataset.starts = String(Number(root.dataset.starts || 0) + 1);
+      return start.apply(this, args);
+    };
+    const stop = AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.stop = function (...args) {
+      root.dataset.cancelled = "true";
+      return stop.apply(this, args);
+    };
+    class Recognition extends EventTarget {
+      onresult!: (event: unknown) => void;
+      onend!: () => void;
+      start() {
+        window.addEventListener("say", this.say);
+        window.addEventListener("silence", this.end);
+        root.dataset.listening = String(Number(root.dataset.listening || 0) + 1);
+      }
+      say = (e: Event) => {
+        root.dataset.input = String(performance.now());
+        this.onresult({results:[{isFinal:true, 0:{transcript:(e as CustomEvent).detail}}]});
+      };
+      abort() {
+        window.removeEventListener("say", this.say);
+        window.removeEventListener("silence", this.end);
+      }
+      end = () => { this.abort(); this.onend(); };
+    }
+    Object.defineProperty(window, "SpeechRecognition", {value:Recognition});
+  });
+  const urls: string[] = [], answers: string[] = [];
+  const pcm = Buffer.alloc(48000);
+  for (let i = 0; i < 24000; i++) pcm.writeInt16LE(Math.round(14000 * Math.sin(i * 0.1)), i * 2);
+  let interrupts = 0;
+  await page.routeWebSocket("**/api/v1/voice/stream/*", socket => {
+    urls.push(socket.url());
+    socket.onMessage(raw => {
+      const msg = JSON.parse(String(raw));
+      const sendAudio = (turn_id: number) => socket.send(JSON.stringify({turn_id,type:"audio_chunk",provider:"elevenlabs",
+        mime_type:"audio/pcm",sample_rate:24000,data:pcm.toString("base64")}));
+      if (msg.type === "interrupt") { interrupts++; sendAudio(1); return; }
+      answers.push(msg.text);
+      const turn_id = msg.turn_id;
+      socket.send(JSON.stringify({turn_id,type:"agent_transcript",text:"What budget works for you?"}));
+      if (answers.length === 2) { void socket.close(); return; }
+      sendAudio(turn_id);
+      if (answers.length === 1) sendAudio(turn_id);
+      socket.send(JSON.stringify({turn_id,type:"state_change",state:"listening"}));
+    });
+  });
+  const say = (text: string) => page.evaluate(detail => window.dispatchEvent(new CustomEvent("say",{detail})),text);
+  await page.goto("/assistant");
+  await page.getByLabel("Speak to AWY").click();
+  await say("SUV");
+  const html = page.locator("#audio-test");
+  await expect(html).toHaveAttribute("data-signal", /\d/);
+  console.log("Synthetic final transcript to Web Audio signal (ms)", await html.getAttribute("data-signal"));
+  await say("15 lakh");
+  await expect(html).toHaveAttribute("data-cancelled","true");
+  await expect.poll(() => urls.length).toBe(2);
+  expect(urls[1]).toBe(urls[0]);
+  expect(interrupts).toBe(1);
+  await page.evaluate(() => window.dispatchEvent(new Event("silence")));
+  await expect(html).toHaveAttribute("data-listening","2");
+  await say("Petrol");
+  await expect(html).toHaveAttribute("data-starts","3");
+  await expect(page.getByText("Listening",{exact:true})).toBeVisible();
+  await page.getByText("End call").click();
+  await page.getByRole("button",{name:"New Session"}).click();
+  await page.getByLabel("Speak to AWY").click();
+  await say("Sedan");
+  await expect(html).toHaveAttribute("data-starts","4");
+  expect(urls[2]).not.toBe(urls[0]);
+  expect(answers).toEqual(["SUV","15 lakh","Petrol","Sedan"]);
+  await page.getByText("End call").click();
 });

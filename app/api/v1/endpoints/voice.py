@@ -27,7 +27,7 @@ from app.schemas.voice import (
     ElevenLabsSessionResponse
 )
 from app.services.voice_service import voice_service
-from app.services.elevenlabs_service import elevenlabs_service
+from app.services.elevenlabs_service import elevenlabs_service, SpeechError
 from app.core.logging import logger
 
 router = APIRouter()
@@ -235,6 +235,8 @@ async def verify_elevenlabs_provider():
     Performs live non-secret verification of ElevenLabs voice, model, credits, and agent permissions.
     """
     diag = await elevenlabs_service.verify_provider_capabilities()
+    for private in ("tier", "limit", "remaining"):
+        diag.pop(private, None)
     return APIEnvelope[Dict[str, Any]](data=diag)
 
 
@@ -247,6 +249,13 @@ async def create_elevenlabs_session(agent_id: Optional[str] = None):
     status_info = elevenlabs_service.get_status()
     if agent_id and agent_id != status_info["agent_id"]:
         raise HTTPException(403, "Agent not authorized")
+    if status_info["has_api_key"] and status_info["agent_id"]:
+        try:
+            check = await elevenlabs_service.check_agent()
+        except Exception as exc:
+            raise HTTPException(502, str(exc) if isinstance(exc, SpeechError) else type(exc).__name__) from None
+        if check != "ok":
+            raise HTTPException(409, check)
     signed_url, err_ws = await elevenlabs_service.get_signed_conversation_url(agent_id=agent_id)
     conv_token, err_rtc = await elevenlabs_service.get_conversation_token(agent_id=agent_id)
 
@@ -386,74 +395,63 @@ async def run_benchmark_evaluation(staff: StaffCredential = Depends(require_mana
     return await run_real_agent_evaluation(EvaluationRunRequest(), staff=staff, db=db)
 
 
-async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: str) -> None:
+async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: str, options: dict) -> None:
     """Execute one WebSocket voice/text turn with granular state updates and chunked TTS streaming."""
+    async def send(event):
+        await websocket.send_json({**event, "turn_id": options.get("turn_id")})
+
     try:
         session.is_interrupted = False
         session.state = "processing"
-        await websocket.send_json({"type": "state_change", "state": "processing"})
-        await websocket.send_json({"type": "user_transcript", "text": user_text})
+        await send({"type": "state_change", "state": "processing"})
+        await send({"type": "user_transcript", "text": user_text})
 
         t_low = user_text.lower()
         if any(w in t_low for w in ["emi", "loan", "finance", "on-road", "on road"]):
-            await websocket.send_json({"type": "state_change", "state": "calculating"})
+            await send({"type": "state_change", "state": "calculating"})
         elif any(w in t_low for w in ["test drive", "book", "appointment"]):
-            await websocket.send_json({"type": "state_change", "state": "awaiting_confirmation"})
+            await send({"type": "state_change", "state": "awaiting_confirmation"})
 
         async with AsyncSessionLocal() as ws_db:
             response_text, tool_trace, memory = await _run_automotive_turn(
-                user_text, language=lang, session_id=session.session_id, db=ws_db
+                user_text, language=lang, session_id=session.session_id, db=ws_db, customer_id=options.get("customer_id")
             )
 
         if session.is_interrupted:
             return
 
         if tool_trace:
-            await websocket.send_json({"type": "tool_executed", "tool": tool_trace})
+            await send({"type": "tool_executed", "tool": tool_trace})
 
         if memory:
-            await websocket.send_json({"type": "memory_updated", "memory": memory})
+            await send({"type": "memory_updated", "memory": memory})
 
         session.state = "speaking"
-        await websocket.send_json({"type": "state_change", "state": "speaking"})
-        await websocket.send_json({"type": "agent_transcript", "text": response_text})
+        await send({"type": "state_change", "state": "speaking"})
+        await send({"type": "agent_transcript", "text": response_text})
 
 
-        sent_audio = False
-        last_provider = "unconfigured"
-        async for idx, total, audio_bytes, mime, provider, _ in voice_service.synthesize_speech_chunks(
-            response_text
-        ):
-            if session.is_interrupted:
-                return
-            last_provider = provider
-            if audio_bytes:
-                sent_audio = True
-                audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-                await websocket.send_json({
-                    "type": "audio_chunk",
-                    "data": audio_b64,
-                    "mime_type": mime,
-                    "provider": provider,
-                    "sample_rate": 16000,
-                    "chunk_index": idx,
-                    "total_chunks": total,
-                    "is_final_chunk": idx == total - 1,
-                })
-
-        if not sent_audio and not session.is_interrupted:
-            await websocket.send_json({
-                "type": "audio_unavailable",
-                "provider": last_provider,
-                "message": "Server TTS provider unavailable; render transcript or browser speech.",
-            })
-
+        if not options.get("muted"):
+            pcm = options.get("format") == "pcm_24000"
+            try:
+                async for chunk in elevenlabs_service.stream_audio(response_text, pcm=pcm):
+                    if session.is_interrupted:
+                        return
+                    await send({"type": "audio_chunk", "provider": "elevenlabs",
+                                "mime_type": "audio/pcm" if pcm else "audio/mpeg",
+                                "sample_rate": 24000 if pcm else 44100,
+                                "data": base64.b64encode(chunk).decode("ascii")})
+            except SpeechError as exc:
+                await send({"type": "audio_unavailable", "code": exc.code, "message": str(exc)})
         if not session.is_interrupted:
             session.state = "listening"
-            await websocket.send_json({"type": "state_change", "state": "listening"})
+            await send({"type": "state_change", "state": "listening"})
     except asyncio.CancelledError:
         # Expected when user sends an interrupt mid-turn
         return
+    except Exception as exc:
+        logger.error("Voice turn failed: %s", type(exc).__name__)
+        await send({"type": "error", "message": "Unable to complete the conversation turn."})
 
 
 @router.websocket("/stream/{session_id}")
@@ -463,9 +461,10 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     Supports interruption, live transcription, preference discovery, and adaptive speech audio.
     """
     await websocket.accept()
-    session = voice_service.get_session(session_id)
-    if not session:
-        session = voice_service.create_session(language="en")
+    if len(session_id) > 128:
+        await websocket.close(code=1008)
+        return
+    session = voice_service.create_session(session_id=session_id)
 
     session.websocket = websocket
     session.state = "listening"
@@ -529,7 +528,7 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                 if active_turn_task and not active_turn_task.done():
                     active_turn_task.cancel()
                 active_turn_task = asyncio.create_task(
-                    _execute_ws_turn(websocket, session, user_text, lang)
+                    _execute_ws_turn(websocket, session, user_text, lang, data)
                 )
 
             elif msg_type == "audio_chunk":
@@ -549,7 +548,7 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
                     if active_turn_task and not active_turn_task.done():
                         active_turn_task.cancel()
                     active_turn_task = asyncio.create_task(
-                        _execute_ws_turn(websocket, session, client_transcript.strip(), lang)
+                        _execute_ws_turn(websocket, session, client_transcript.strip(), lang, data)
                     )
 
             elif msg_type == "ping":
@@ -568,4 +567,5 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     finally:
         if active_turn_task and not active_turn_task.done():
             active_turn_task.cancel()
-        voice_service.close_session(session_id)
+        if voice_service.get_session(session_id) is session:
+            voice_service.close_session(session_id)

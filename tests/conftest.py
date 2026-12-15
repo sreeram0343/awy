@@ -4,6 +4,9 @@ import os
 os.environ.update(
     GEMINI_API_KEY="",
     ELEVENLABS_API_KEY="",
+    ELEVENLABS_VOICE_ID="",
+    ELEVENLABS_VOICE_NAME="",
+    ELEVENLABS_MODEL_ID="eleven_multilingual_v2",
     ELEVENLABS_AGENT_ID="",
 )
 

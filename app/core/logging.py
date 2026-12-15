@@ -16,6 +16,8 @@ def setup_logging():
     # Mute noisy loggers
     logging.getLogger("urllib3").setLevel(logging.WARNING)
     logging.getLogger("asyncio").setLevel(logging.WARNING)
+    # WebSocket debug frames include the provider authentication header.
+    logging.getLogger("websockets.client").setLevel(logging.WARNING)
 
 setup_logging()
 logger = logging.getLogger("awy")
