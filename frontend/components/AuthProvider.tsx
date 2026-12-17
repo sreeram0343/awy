@@ -21,11 +21,13 @@ interface AuthContextValue {
   googleClientId: string | null;
   signInWithGoogleCredential: (
     credential: string,
-    preferredLanguage?: "en" | "ml"
+    preferredLanguage?: "en" | "ml",
+    rememberMe?: boolean
   ) => Promise<AuthCustomer>;
   signInWithGoogleAccessToken: (
     accessToken: string,
-    preferredLanguage?: "en" | "ml"
+    preferredLanguage?: "en" | "ml",
+    rememberMe?: boolean
   ) => Promise<AuthCustomer>;
   signOut: () => Promise<void>;
 }
@@ -44,17 +46,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || null
   );
 
-  const persistSession = useCallback((nextToken: string, nextUser: AuthCustomer) => {
-    setToken(nextToken);
-    setUser(nextUser);
-    try {
-      window.localStorage.setItem(TOKEN_KEY, nextToken);
-      window.localStorage.setItem(PROFILE_KEY, JSON.stringify(nextUser));
-      window.localStorage.setItem(CUSTOMER_ID_KEY, nextUser.id);
-    } catch {
-      // Ignore storage failures in restricted contexts
-    }
-  }, []);
+  const persistSession = useCallback(
+    (nextToken: string, nextUser: AuthCustomer, rememberMe = true) => {
+      setToken(nextToken);
+      setUser(nextUser);
+      try {
+        const primary = rememberMe ? window.localStorage : window.sessionStorage;
+        const secondary = rememberMe ? window.sessionStorage : window.localStorage;
+        secondary.removeItem(TOKEN_KEY);
+        secondary.removeItem(PROFILE_KEY);
+        primary.setItem(TOKEN_KEY, nextToken);
+        primary.setItem(PROFILE_KEY, JSON.stringify(nextUser));
+        window.localStorage.setItem(CUSTOMER_ID_KEY, nextUser.id);
+      } catch {
+        // Ignore storage failures in restricted contexts
+      }
+    },
+    []
+  );
 
   const clearSession = useCallback(() => {
     setToken(null);
@@ -63,6 +72,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       window.localStorage.removeItem(TOKEN_KEY);
       window.localStorage.removeItem(PROFILE_KEY);
       window.localStorage.removeItem(CUSTOMER_ID_KEY);
+      window.sessionStorage.removeItem(TOKEN_KEY);
+      window.sessionStorage.removeItem(PROFILE_KEY);
     } catch {
       // Ignore storage failures
     }
@@ -78,9 +89,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         let savedToken: string | null = null;
         let savedProfile: AuthCustomer | null = null;
+        let persistedInLocal = true;
         try {
           savedToken = window.localStorage.getItem(TOKEN_KEY);
-          const rawProfile = window.localStorage.getItem(PROFILE_KEY);
+          let rawProfile = window.localStorage.getItem(PROFILE_KEY);
+          if (!savedToken) {
+            savedToken = window.sessionStorage.getItem(TOKEN_KEY);
+            rawProfile = window.sessionStorage.getItem(PROFILE_KEY);
+            persistedInLocal = false;
+          }
           if (rawProfile) savedProfile = JSON.parse(rawProfile) as AuthCustomer;
         } catch {
           // ignore
@@ -105,7 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (meRes.ok) {
             const meJson = await meRes.json();
             if (meJson?.data) {
-              persistSession(savedToken, meJson.data as AuthCustomer);
+              persistSession(savedToken, meJson.data as AuthCustomer, persistedInLocal);
             }
           } else if (meRes.status === 401) {
             clearSession();
@@ -125,7 +142,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const exchangeGoogleToken = useCallback(
     async (
-      body: { credential?: string; access_token?: string; preferred_language?: "en" | "ml" }
+      body: { credential?: string; access_token?: string; preferred_language?: "en" | "ml" },
+      rememberMe = true
     ): Promise<AuthCustomer> => {
       const res = await fetch(`${API_V1_BASE}/auth/google`, {
         method: "POST",
@@ -144,21 +162,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!nextToken || !nextUser?.id) {
         throw new Error("Invalid authentication response from AWY backend.");
       }
-      persistSession(nextToken, nextUser);
+      persistSession(nextToken, nextUser, rememberMe);
       return nextUser;
     },
     [persistSession]
   );
 
   const signInWithGoogleCredential = useCallback(
-    (credential: string, preferredLanguage: "en" | "ml" = "en") =>
-      exchangeGoogleToken({ credential, preferred_language: preferredLanguage }),
+    (credential: string, preferredLanguage: "en" | "ml" = "en", rememberMe = true) =>
+      exchangeGoogleToken({ credential, preferred_language: preferredLanguage }, rememberMe),
     [exchangeGoogleToken]
   );
 
   const signInWithGoogleAccessToken = useCallback(
-    (accessToken: string, preferredLanguage: "en" | "ml" = "en") =>
-      exchangeGoogleToken({ access_token: accessToken, preferred_language: preferredLanguage }),
+    (accessToken: string, preferredLanguage: "en" | "ml" = "en", rememberMe = true) =>
+      exchangeGoogleToken({ access_token: accessToken, preferred_language: preferredLanguage }, rememberMe),
     [exchangeGoogleToken]
   );
 

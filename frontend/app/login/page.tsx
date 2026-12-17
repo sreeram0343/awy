@@ -40,7 +40,8 @@ type LoginMode = "customer" | "staff";
 function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next") || "/assistant";
+  const rawNext = searchParams.get("next");
+  const nextPath = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/assistant";
   const initialMode: LoginMode = searchParams.get("mode") === "staff" ? "staff" : "customer";
 
   const {
@@ -53,6 +54,7 @@ function LoginContent() {
   } = useAuth();
 
   const [mode, setMode] = useState<LoginMode>(initialMode);
+  const [rememberMe, setRememberMe] = useState(true);
   const [gsiReady, setGsiReady] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [customerError, setCustomerError] = useState<string | null>(null);
@@ -60,6 +62,7 @@ function LoginContent() {
 
   // Staff sign-in state
   const [staffToken, setStaffToken] = useState("");
+  const [showStaffToken, setShowStaffToken] = useState(false);
   const [staffBusy, setStaffBusy] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
 
@@ -78,7 +81,7 @@ function LoginContent() {
           }
           setGoogleBusy(true);
           setCustomerError(null);
-          void signInWithGoogleCredential(resp.credential)
+          void signInWithGoogleCredential(resp.credential, "en", rememberMe)
             .then(() => {
               router.push(nextPath);
             })
@@ -120,7 +123,7 @@ function LoginContent() {
     script.onload = initGsi;
     script.onerror = () => setCustomerError("Could not load Google Identity Services script.");
     document.head.appendChild(script);
-  }, [googleClientId, mode, nextPath, router, signInWithGoogleCredential, user]);
+  }, [googleClientId, mode, nextPath, rememberMe, router, signInWithGoogleCredential, user]);
 
   const handleGooglePopup = () => {
     setCustomerError(null);
@@ -145,7 +148,7 @@ function LoginContent() {
           setCustomerError(resp.error ? `Google sign-in cancelled (${resp.error}).` : "Missing Google token.");
           return;
         }
-        void signInWithGoogleAccessToken(resp.access_token)
+        void signInWithGoogleAccessToken(resp.access_token, "en", rememberMe)
           .then(() => {
             router.push(nextPath);
           })
@@ -161,7 +164,10 @@ function LoginContent() {
   const handleStaffSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     const candidate = staffToken.trim();
-    if (!candidate) return;
+    if (!candidate) {
+      setStaffError("Please enter your issued dealership staff credential.");
+      return;
+    }
     setStaffBusy(true);
     setStaffError(null);
     try {
@@ -182,8 +188,17 @@ function LoginContent() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-indigo-50/40 text-slate-900">
-      <header className="border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-slate-50 via-white to-indigo-50/50 text-slate-900">
+      {/* Subtle animated ambient background elements */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -top-24 -right-24 h-80 w-80 rounded-full bg-indigo-200/30 blur-3xl animate-awy-float" />
+        <div
+          className="absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-blue-200/25 blur-3xl animate-awy-float"
+          style={{ animationDelay: "3s" }}
+        />
+      </div>
+
+      <header className="relative z-10 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5 sm:px-8">
           <Link href="/" className="flex items-center gap-3 group">
             <AwyLogoMark size={32} />
@@ -203,7 +218,7 @@ function LoginContent() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-12 lg:py-20">
+      <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-12 lg:py-20">
         {/* Left Value Summary */}
         <SlideUp className="space-y-6 lg:col-span-6">
           <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50/70 px-3.5 py-1 text-xs font-semibold text-indigo-700">
@@ -342,14 +357,18 @@ function LoginContent() {
                           type="button"
                           onClick={handleGooglePopup}
                           disabled={googleBusy}
-                          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-2xs transition-smooth hover:bg-slate-50 disabled:opacity-60"
+                          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-800 shadow-2xs transition-smooth hover:bg-slate-50 active:scale-[0.98] disabled:opacity-60"
                         >
-                          <GoogleLogo className="h-4 w-4" />
+                          {googleBusy ? (
+                            <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-indigo-600" />
+                          ) : (
+                            <GoogleLogo className="h-4 w-4" />
+                          )}
                           <span>{googleBusy ? "Signing in with Google..." : "Continue with Google"}</span>
                         </button>
                       </div>
                     ) : (
-                      <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900">
+                      <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900 animate-awy-enter">
                         <p className="font-semibold">Google OAuth Client ID Not Configured</p>
                         <p className="leading-relaxed text-amber-800">
                           Set <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">GOOGLE_CLIENT_ID</code> in the backend environment or{" "}
@@ -358,7 +377,7 @@ function LoginContent() {
                         <button
                           type="button"
                           onClick={handleGooglePopup}
-                          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-smooth hover:bg-slate-50"
+                          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-smooth hover:bg-slate-50 active:scale-[0.98]"
                         >
                           <GoogleLogo className="h-4 w-4" />
                           <span>Continue with Google</span>
@@ -366,10 +385,20 @@ function LoginContent() {
                       </div>
                     )}
 
+                    <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rememberMe}
+                        onChange={(e) => setRememberMe(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                      />
+                      <span>Keep me signed in on this device</span>
+                    </label>
+
                     {customerError && (
                       <div
                         role="alert"
-                        className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700"
+                        className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700 animate-awy-enter"
                       >
                         {customerError}
                       </div>
@@ -404,26 +433,39 @@ function LoginContent() {
                   </p>
                 </div>
 
-                <form onSubmit={handleStaffSignIn} className="space-y-4">
+                <form onSubmit={handleStaffSignIn} noValidate className="space-y-4">
                   <div>
                     <label htmlFor="staff-token-input" className="block text-xs font-medium text-slate-700">
                       Staff Bearer Credential
                     </label>
-                    <input
-                      id="staff-token-input"
-                      type="password"
-                      required
-                      value={staffToken}
-                      onChange={(e) => setStaffToken(e.target.value)}
-                      placeholder="Enter staff bearer token"
-                      className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none transition-smooth focus:border-slate-900"
-                    />
+                    <div className="relative mt-1.5">
+                      <input
+                        id="staff-token-input"
+                        type={showStaffToken ? "text" : "password"}
+                        required
+                        value={staffToken}
+                        onChange={(e) => {
+                          setStaffToken(e.target.value);
+                          if (staffError) setStaffError(null);
+                        }}
+                        placeholder="Enter staff bearer token"
+                        className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 pr-16 text-sm text-slate-900 outline-none transition-smooth focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowStaffToken((prev) => !prev)}
+                        aria-label={showStaffToken ? "Hide credential" : "Show credential"}
+                        className="absolute inset-y-1.5 right-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition-smooth hover:bg-slate-100 hover:text-slate-900"
+                      >
+                        {showStaffToken ? "Hide" : "Show"}
+                      </button>
+                    </div>
                   </div>
 
                   {staffError && (
                     <p
                       role="alert"
-                      className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 animate-awy-enter"
                     >
                       {staffError}
                     </p>
@@ -432,9 +474,12 @@ function LoginContent() {
                   <button
                     type="submit"
                     disabled={staffBusy}
-                    className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-smooth hover:bg-slate-800 disabled:opacity-50"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-smooth hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50"
                   >
-                    {staffBusy ? "Verifying Credential..." : "Sign In to Staff Portal"}
+                    {staffBusy && (
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-400 border-t-white" />
+                    )}
+                    <span>{staffBusy ? "Verifying Credential..." : "Sign In to Staff Portal"}</span>
                   </button>
                 </form>
 

@@ -201,6 +201,7 @@ async function staffFetch<T>(
 
 export function StaffPortal() {
   const [tokenInput, setTokenInput] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [access, setAccess] = useState<StaffAccess | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -475,7 +476,7 @@ export function StaffPortal() {
   if (!token || !access) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm animate-awy-modal">
           <div className="flex items-center gap-3">
             <AwyLogoMark size={36} />
             <div>
@@ -495,18 +496,28 @@ export function StaffPortal() {
               <label className="block text-xs font-medium text-slate-700">
                 Dealership Staff Credential
               </label>
-              <input
-                type="password"
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                required
-                placeholder="Enter staff bearer token"
-                className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 outline-none focus:border-slate-900"
-              />
+              <div className="relative mt-1.5">
+                <input
+                  type={showToken ? "text" : "password"}
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  required
+                  placeholder="Enter staff bearer token"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 pr-16 text-sm text-slate-900 outline-none transition-smooth focus:border-slate-900"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowToken((prev) => !prev)}
+                  aria-label={showToken ? "Hide staff credential" : "Show staff credential"}
+                  className="absolute inset-y-1.5 right-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition-smooth hover:bg-slate-100"
+                >
+                  {showToken ? "Hide" : "Show"}
+                </button>
+              </div>
             </div>
 
             {authError && (
-              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700 animate-awy-enter">
                 {authError}
               </p>
             )}
@@ -514,7 +525,7 @@ export function StaffPortal() {
             <button
               type="submit"
               disabled={signingIn}
-              className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-sm font-semibold text-white transition-smooth hover:bg-slate-800 active:scale-[0.98] disabled:opacity-50"
             >
               {signingIn ? "Verifying Credential..." : "Sign In to Staff Portal"}
             </button>

@@ -113,6 +113,16 @@ body {
   }
 }
 
+@keyframes awy-float-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) scale(1.03);
+  }
+}
+
 .animate-awy-fade {
   animation: awy-fade-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
@@ -139,13 +149,18 @@ body {
   animation: awy-shimmer 1.6s infinite linear;
 }
 
+.animate-awy-float {
+  animation: awy-float-slow 8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-awy-fade,
   .animate-awy-enter,
   .animate-awy-modal,
   .animate-awy-orb,
   .animate-awy-ripple,
-  .animate-awy-shimmer {
+  .animate-awy-shimmer,
+  .animate-awy-float {
     animation: none !important;
   }
   .transition-smooth {
