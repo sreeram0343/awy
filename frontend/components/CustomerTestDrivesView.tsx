@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { API_V1_BASE } from "../lib/api";
+import { useAuth } from "./AuthProvider";
 
 interface CustomerTestDrivesViewProps {
   language: "en" | "ml";
@@ -19,13 +20,16 @@ interface SubmittedRequest {
 export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
   language,
 }) => {
+  const { user } = useAuth();
   const [selectedVehicle, setSelectedVehicle] = useState("");
   const [dealershipId, setDealershipId] = useState("apex-kerala-01");
-  const [preferredDate, setPreferredDate] = useState("");
+  const [preferredDate, setPreferredDate] = useState(
+    () => new Date(Date.now() + 86400_000).toISOString().slice(0, 10)
+  );
   const [preferredSlot, setPreferredSlot] = useState("10:00 AM");
-  const [customerName, setCustomerName] = useState("");
+  const [customerName, setCustomerName] = useState(user?.name || "");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerEmail, setCustomerEmail] = useState(user?.email || "");
   const [consentGiven, setConsentGiven] = useState(false);
   const [leadContact, setLeadContact] = useState(false);
 

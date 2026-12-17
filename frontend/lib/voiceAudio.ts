@@ -76,3 +76,65 @@ export class CallAudio {
     void this.context.close();
   }
 }
+
+export function stopBrowserSpeech(): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Ignore synthesis cancel errors in restricted environments
+  }
+}
+
+export function isBrowserSpeechSpeaking(): boolean {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return false;
+  try {
+    return Boolean(window.speechSynthesis.speaking);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Speak text using the browser's Web Speech Synthesis when ElevenLabs audio
+ * is unavailable or unconfigured, choosing the most natural matching voice.
+ */
+export function speakWithBrowserVoice(
+  text: string,
+  language: "en" | "ml",
+  callbacks?: { onStart?: () => void; onEnd?: () => void; onError?: () => void }
+): boolean {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) {
+    return false;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const cleaned = text.replace(/\[\d+\]/g, "").replace(/\s+/g, " ").trim();
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    const targetPrefix = language === "ml" ? "ml" : "en";
+    const voices = window.speechSynthesis.getVoices();
+    const preferred =
+      voices.find(
+        (v) =>
+          v.lang.toLowerCase().startsWith(targetPrefix) &&
+          /natural|neural|google|microsoft|rishi|heera|neerja/i.test(v.name)
+      ) ||
+      voices.find((v) => v.lang.toLowerCase() === (language === "ml" ? "ml-in" : "en-in")) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix));
+    if (preferred) {
+      utterance.voice = preferred;
+      utterance.lang = preferred.lang;
+    } else {
+      utterance.lang = language === "ml" ? "ml-IN" : "en-IN";
+    }
+    utterance.rate = 1.0;
+    utterance.pitch = 1.0;
+    utterance.onstart = () => callbacks?.onStart?.();
+    utterance.onend = () => callbacks?.onEnd?.();
+    utterance.onerror = () => callbacks?.onError?.();
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    return false;
+  }
+}
