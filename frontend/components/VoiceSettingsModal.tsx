@@ -59,8 +59,8 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   }
 
   if (!isOpen) return null;
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/40">
-    <section role="dialog" aria-label="Voice settings" className="max-w-sm space-y-4 rounded-xl bg-white p-6 text-slate-900">
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 backdrop-blur-xs animate-awy-fade">
+    <section role="dialog" aria-label="Voice settings" className="max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-slate-900 shadow-2xl animate-awy-modal">
       <h2 className="font-bold">ElevenLabs voice</h2>
       <p role="status" className="text-sm">{message}</p>
       <select aria-label="Language" value={language} onChange={event => setLanguage(event.target.value as "en" | "ml")}>

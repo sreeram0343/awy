@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from app.api.v1.endpoints import (
     agents,
+    auth,
     complaints,
     financial,
     health,
@@ -14,6 +15,7 @@ from app.api.v1.endpoints import (
 api_router = APIRouter()
 
 api_router.include_router(health.router, tags=["Health"])
+api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(financial.router, prefix="/calculate", tags=["Financial"])
 api_router.include_router(leads.router, prefix="/leads", tags=["Leads"])
 api_router.include_router(voice.router, prefix="/voice", tags=["Voice"])

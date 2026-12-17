@@ -13,6 +13,7 @@ import { OwnershipSupportView } from "../../components/OwnershipSupportView";
 import { CommandPalette } from "../../components/CommandPalette";
 import { VoiceSettingsModal } from "../../components/VoiceSettingsModal";
 import { HelpModal } from "../../components/HelpModal";
+import { TabTransition } from "../../components/MotionPrimitives";
 
 const VALID_TABS: NavTab[] = [
   "assistant",
@@ -147,102 +148,105 @@ function AssistantWorkspace() {
 
         <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
           <div className="mx-auto max-w-6xl">
-            {activeTab === "assistant" && (
-              <AutomotiveAssistant
-                sessionId={sessionId}
-                language={language}
-                setLanguage={setLanguage}
-                conversation={conversation}
-                onAppendTurn={handleAppendTurn}
-                onRateTurn={handleRateTurn}
-                onClearConversation={handleClearConversation}
-                externalPrompt={externalPrompt}
-                onClearExternalPrompt={() => setExternalPrompt(null)}
-                onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
-              />
-            )}
+            <TabTransition tabKey={activeTab}>
+              {activeTab === "assistant" && (
+                <AutomotiveAssistant
+                  sessionId={sessionId}
+                  language={language}
+                  setLanguage={setLanguage}
+                  conversation={conversation}
+                  onAppendTurn={handleAppendTurn}
+                  onRateTurn={handleRateTurn}
+                  onClearConversation={handleClearConversation}
+                  externalPrompt={externalPrompt}
+                  onClearExternalPrompt={() => setExternalPrompt(null)}
+                  onOpenVoiceSettings={() => setVoiceSettingsOpen(true)}
+                  onSwitchTab={handleSelectTab}
+                />
+              )}
 
-            {activeTab === "finance" && (
-              <FinanceCalculator language={language} />
-            )}
+              {activeTab === "finance" && (
+                <FinanceCalculator language={language} />
+              )}
 
-            {activeTab === "test_drives" && (
-              <CustomerTestDrivesView language={language} />
-            )}
+              {activeTab === "test_drives" && (
+                <CustomerTestDrivesView language={language} />
+              )}
 
-            {activeTab === "my_vehicles" && (
-              <MyVehiclesView
-                language={language}
-                onAskAI={handleAskAI}
-                onOpenOwnershipSupport={() => setActiveTab("ownership_support")}
-              />
-            )}
+              {activeTab === "my_vehicles" && (
+                <MyVehiclesView
+                  language={language}
+                  onAskAI={handleAskAI}
+                  onOpenOwnershipSupport={() => setActiveTab("ownership_support")}
+                />
+              )}
 
-            {activeTab === "ownership_support" && <OwnershipSupportView />}
+              {activeTab === "ownership_support" && <OwnershipSupportView />}
 
-            {activeTab === "history" && (
-              <div className="space-y-6 pb-8">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                  <div>
-                    <h2 className="text-xl font-semibold text-slate-900">Conversation History</h2>
-                    <p className="text-sm text-slate-500">
-                      Your automotive discovery turns from this browser session.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("assistant")}
-                      className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
-                    >
-                      Continue in Assistant
-                    </button>
-                    {conversation.length > 0 && (
+              {activeTab === "history" && (
+                <div className="space-y-6 pb-8">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+                    <div>
+                      <h2 className="text-xl font-semibold text-slate-900">Conversation History</h2>
+                      <p className="text-sm text-slate-500">
+                        Your automotive discovery turns from this browser session.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={handleClearConversation}
-                        className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-rose-700 hover:bg-rose-50"
+                        onClick={() => setActiveTab("assistant")}
+                        className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition-smooth hover:bg-slate-800"
                       >
-                        Clear History
+                        Continue in Assistant
                       </button>
-                    )}
+                      {conversation.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleClearConversation}
+                          className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-medium text-rose-700 transition-smooth hover:bg-rose-50"
+                        >
+                          Clear History
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                {conversation.length === 0 ? (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center">
-                    <p className="text-sm font-medium text-slate-700">
-                      No saved automotive conversations yet.
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      Start asking AWY in the AI Assistant tab to see your session transcript here.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {conversation.map((turn) => (
-                      <div
-                        key={turn.id}
-                        className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
-                      >
-                        <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                          <span className="font-semibold uppercase tracking-wider text-slate-700">
-                            {turn.sender === "user" ? "You" : "AWY Assistant"}
-                          </span>
-                          <span>{turn.timestamp}</span>
-                          <span>{Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleString()}</span>
+                  {conversation.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-10 text-center">
+                      <p className="text-sm font-medium text-slate-700">
+                        No saved automotive conversations yet.
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        Start asking AWY in the AI Assistant tab to see your session transcript here.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {conversation.map((turn) => (
+                        <div
+                          key={turn.id}
+                          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs animate-awy-enter"
+                        >
+                          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <span className="font-semibold uppercase tracking-wider text-slate-700">
+                              {turn.sender === "user" ? "You" : "AWY Assistant"}
+                            </span>
+                            <span>{turn.timestamp}</span>
+                            <span>{Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleString()}</span>
+                          </div>
+                          <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
                         </div>
-                        <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
-            {activeTab === "settings" && (
-              <CustomerPrivacyView onOpenVoiceSettings={() => setVoiceSettingsOpen(true)} />
-            )}
+              {activeTab === "settings" && (
+                <CustomerPrivacyView onOpenVoiceSettings={() => setVoiceSettingsOpen(true)} />
+              )}
+            </TabTransition>
           </div>
         </main>
       </div>

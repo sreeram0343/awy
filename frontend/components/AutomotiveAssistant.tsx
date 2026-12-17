@@ -4,6 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CallAudio } from "../lib/voiceAudio";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
+import { LiveCallAgentPanel } from "./LiveCallAgentPanel";
+import {
+  DiscoveryRequirements,
+  ExecutedToolSummary,
+  LiveRecommendationPanel,
+} from "./LiveRecommendationPanel";
 
 export type VoiceLifecycleState =
   | "Ready"
@@ -43,6 +49,7 @@ interface AutomotiveAssistantProps {
   externalPrompt: string | null;
   onClearExternalPrompt: () => void;
   onOpenVoiceSettings: () => void;
+  onSwitchTab?: (tab: "finance" | "test_drives" | "ownership_support") => void;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -83,6 +90,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   externalPrompt,
   onClearExternalPrompt,
   onOpenVoiceSettings,
+  onSwitchTab,
 }) => {
   const [inputText, setInputText] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
@@ -93,6 +101,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [showInsightsMobile, setShowInsightsMobile] = useState(false);
+
+  const [liveRequirements, setLiveRequirements] = useState<DiscoveryRequirements>({});
+  const [liveIntent, setLiveIntent] = useState<string | null>(null);
+  const [liveActiveAgent, setLiveActiveAgent] = useState<string | null>(null);
+  const [lastTool, setLastTool] = useState<ExecutedToolSummary | null>(null);
+  const [latestWebSources, setLatestWebSources] = useState<WebSearchSource[]>([]);
+  const [latestWebError, setLatestWebError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const turnSeqRef = useRef(0);
@@ -109,7 +125,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   }, [conversation, voiceState]);
 
   const [inCall, setInCall] = useState(false);
-  const call = useRef<{ close: () => void; submit: (text: string) => void; silence: () => void } | null>(null);
+  const call = useRef<{
+    close: () => void;
+    submit: (text: string) => void;
+    silence: () => void;
+    interrupt: () => void;
+    getLevel: () => number;
+  } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stopPlayback = useCallback(() => {
     audioRef.current?.pause();
@@ -184,7 +206,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       setVoiceState("Processing");
       append("user", text);
       socket.send(JSON.stringify({ type:"text_input", turn_id: ++turn, text, language,
-        format:"pcm_24000", muted:mutedRef.current, customer_id:localStorage.getItem("awy_customer_id") }));
+        format:"pcm_24000", muted:mutedRef.current, web_search: webSearchEnabled,
+        customer_id:localStorage.getItem("awy_customer_id") }));
     };
 
     const connect = () => {
@@ -205,6 +228,19 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           retries = 0;
           spoken = event.text;
           append("assistant", event.text);
+        } else if (event.type === "tool_executed" && event.tool) {
+          setLastTool(event.tool as ExecutedToolSummary);
+        } else if (event.type === "memory_updated" && event.memory) {
+          const mem = event.memory;
+          if (mem.user_intent) setLiveIntent(String(mem.user_intent));
+          if (mem.active_agent) setLiveActiveAgent(String(mem.active_agent));
+          if (mem.customer_requirements && typeof mem.customer_requirements === "object") {
+            setLiveRequirements(mem.customer_requirements as DiscoveryRequirements);
+          }
+          if (Array.isArray(mem.web_search_results) && mem.web_search_results.length > 0) {
+            setLatestWebSources(mem.web_search_results as WebSearchSource[]);
+          }
+          setLatestWebError(mem.web_search_error ? String(mem.web_search_error) : null);
         } else if (event.type === "audio_chunk" && !mutedRef.current) {
           if (event.provider !== "elevenlabs" || event.mime_type !== "audio/pcm" || event.sample_rate !== 24000) {
             fail("Unexpected audio provider or format.");
@@ -273,6 +309,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     mic.onstart = () => {};
     call.current = {
       submit,
+      interrupt,
+      getLevel: () => player.getLevel(),
       silence: () => { player.stop(); if (!busy) setVoiceState("Listening"); },
       close: () => {
         closed = true;
@@ -358,6 +396,27 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             : undefined,
           webSearchError: data.session_memory?.web_search_error || undefined,
         });
+
+        if (data.tool_executed) {
+          setLastTool(data.tool_executed as ExecutedToolSummary);
+        }
+        if (data.session_memory) {
+          if (data.session_memory.user_intent) setLiveIntent(String(data.session_memory.user_intent));
+          if (data.session_memory.active_agent) setLiveActiveAgent(String(data.session_memory.active_agent));
+          if (
+            data.session_memory.customer_requirements &&
+            typeof data.session_memory.customer_requirements === "object"
+          ) {
+            setLiveRequirements(data.session_memory.customer_requirements as DiscoveryRequirements);
+          }
+          if (
+            Array.isArray(data.session_memory.web_search_results) &&
+            data.session_memory.web_search_results.length > 0
+          ) {
+            setLatestWebSources(data.session_memory.web_search_results as WebSearchSource[]);
+          }
+          setLatestWebError(data.session_memory.web_search_error || null);
+        }
 
         if (mutedRef.current || !data.audio_base64 || data.audio_provider !== "elevenlabs") {
           if (!mutedRef.current) setVoiceError(data.error_detail || "No ElevenLabs audio received.");
@@ -504,28 +563,65 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {conversation.length > 0 && (
             <button
               type="button"
-              onClick={() => { handleInterruptOrStop(); onClearConversation(); }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              onClick={() => {
+                handleInterruptOrStop();
+                setLiveRequirements({});
+                setLiveIntent(null);
+                setLiveActiveAgent(null);
+                setLastTool(null);
+                setLatestWebSources([]);
+                setLatestWebError(null);
+                onClearConversation();
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition-smooth hover:bg-slate-50"
             >
               New Session
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowInsightsMobile((prev) => !prev)}
+            className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-smooth hover:bg-indigo-100 lg:hidden"
+          >
+            {showInsightsMobile ? "Hide Live Insights" : "Live Insights"}
+          </button>
         </div>
       </div>
 
+      <LiveCallAgentPanel
+        inCall={inCall}
+        voiceState={voiceState}
+        language={language}
+        isMuted={isMuted}
+        interimTranscript={interimTranscript}
+        lastAssistantText={
+          [...conversation].reverse().find((turn) => turn.sender === "assistant")?.text
+        }
+        activeTool={lastTool?.tool_name}
+        getOutputLevel={() => call.current?.getLevel() ?? 0}
+        onToggleMute={() => {
+          mutedRef.current = !isMuted;
+          setIsMuted(mutedRef.current);
+          if (mutedRef.current) stopPlayback();
+        }}
+        onInterrupt={() => call.current?.interrupt()}
+        onEndCall={handleInterruptOrStop}
+      />
+
       {voiceError && (
-        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 animate-awy-fade">
           {voiceError}
         </div>
       )}
 
       {handoffStatus && (
-        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800">
+        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800 animate-awy-fade">
           {handoffStatus}
         </div>
       )}
 
-      <div className="mt-5 flex-1 space-y-5 overflow-y-auto pb-6">
+      <div className="mt-5 grid flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-12">
+        <div className="flex flex-col overflow-y-auto pb-6 lg:col-span-8">
         {conversation.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 bg-white p-6">
             <p className="text-lg font-medium text-slate-800">
@@ -542,7 +638,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             {conversation.map((turn) => (
               <div
                 key={turn.id}
-                className={`flex flex-col ${turn.sender === "user" ? "items-end" : "items-start"}`}
+                className={`flex flex-col animate-awy-enter ${turn.sender === "user" ? "items-end" : "items-start"}`}
               >
                 <div
                   className={`max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
@@ -612,6 +708,25 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             <div ref={endRef} />
           </div>
         )}
+        </div>
+
+        <div
+          className={`overflow-y-auto pb-6 lg:col-span-4 lg:block ${
+            showInsightsMobile ? "block" : "hidden"
+          }`}
+        >
+          <LiveRecommendationPanel
+            language={language}
+            requirements={liveRequirements}
+            intent={liveIntent}
+            activeAgent={liveActiveAgent}
+            lastTool={lastTool}
+            webSearchSources={latestWebSources}
+            webSearchError={latestWebError}
+            onQuickPrompt={(prompt) => void sendQuery(prompt)}
+            onSwitchWorkspaceTab={onSwitchTab}
+          />
+        </div>
       </div>
 
       {/* Unified Voice + Text Input Bar */}

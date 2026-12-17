@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     DATABASE_URL: Optional[str] = None
     SQLITE_FALLBACK_URL: str = "sqlite+aiosqlite:///./awy_dev.db"
 
+    # Security & Google OAuth Configuration
+    GOOGLE_CLIENT_ID: Optional[str] = None
+    AUTH_SESSION_HOURS: int = 168
+
     # AI and Voice Configuration
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None

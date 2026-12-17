@@ -86,6 +86,9 @@ async def _run_automotive_turn(
                 "active_agent": lg_res["active_agent"],
                 "user_intent": lg_res["intent"],
                 "execution_status": lg_res["status"],
+                "customer_requirements": lg_res.get("customer_requirements") or {},
+                "budget": lg_res.get("budget"),
+                "retrieved_evidence": lg_res.get("retrieved_evidence") or [],
                 "llm_provider": settings.LLM_PROVIDER if refine and voice_service.gemini_client else "deterministic",
                 "web_search_used": lg_res.get("web_search_used", False),
                 "web_search_results": lg_res.get("web_search_results") or [],
@@ -414,7 +417,12 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 
         async with AsyncSessionLocal() as ws_db:
             response_text, tool_trace, memory = await _run_automotive_turn(
-                user_text, language=lang, session_id=session.session_id, db=ws_db, customer_id=options.get("customer_id")
+                user_text,
+                language=lang,
+                session_id=session.session_id,
+                db=ws_db,
+                customer_id=options.get("customer_id"),
+                web_search=bool(options.get("web_search", False)),
             )
 
         if session.is_interrupted:

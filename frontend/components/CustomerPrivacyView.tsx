@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { API_V1_BASE } from "../lib/api";
 
 interface CustomerPrivacyViewProps {
@@ -222,12 +223,20 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
               className="rounded-xl border border-slate-200 p-2.5 text-slate-800"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700"
-          >
-            Continue to Privacy Controls
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white transition-smooth hover:bg-indigo-700"
+            >
+              Continue to Privacy Controls
+            </button>
+            <Link
+              href="/login?next=/assistant?tab=settings"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 font-semibold text-slate-700 transition-smooth hover:bg-slate-100"
+            >
+              Sign in with Google
+            </Link>
+          </div>
         </form>
       ) : (
         <div className="space-y-6">

@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { SearchIcon } from "./AwyIcons";
+import { useAuth } from "./AuthProvider";
 
 interface TopHeaderProps {
   onOpenMobileMenu?: () => void;
@@ -17,6 +18,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   language,
   setLanguage,
 }) => {
+  const { user, signOut } = useAuth();
   return (
     <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-xs sm:px-6 lg:px-8">
       <div className="flex flex-1 items-center space-x-3">
@@ -80,9 +82,31 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         >
           Overview
         </Link>
+        {user ? (
+          <div className="flex items-center gap-2">
+            <span className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 text-xs font-semibold text-emerald-800">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
+              <span className="max-w-[120px] truncate">{user.name}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition-smooth hover:bg-slate-50 hover:text-slate-900"
+            >
+              Sign Out
+            </button>
+          </div>
+        ) : (
+          <Link
+            href="/login"
+            className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition-smooth hover:border-indigo-300 hover:text-indigo-700"
+          >
+            Sign In
+          </Link>
+        )}
         <Link
           href="/staff"
-          className="inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition"
+          className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition-smooth"
         >
           For Dealerships
         </Link>

@@ -84,8 +84,8 @@ export default function HomePage() {
               Plan My Budget
             </Link>
             <Link
-              href="/staff"
-              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+              href="/login"
+              className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition-smooth hover:bg-slate-50"
             >
               Sign In
             </Link>
@@ -135,8 +135,14 @@ export default function HomePage() {
                 Plan My Budget
               </Link>
               <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition-smooth hover:bg-slate-200/70"
+              >
+                Sign In with Google
+              </Link>
+              <Link
                 href="/staff"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-200/70"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 transition-smooth hover:bg-slate-50"
               >
                 For Dealerships
               </Link>

@@ -145,8 +145,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
           <Link
+            href="/login"
+            className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-center text-xs font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-smooth"
+          >
+            Customer Google Sign In
+          </Link>
+          <Link
             href="/staff"
-            className="mt-2 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 transition"
+            className="mt-1.5 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 transition-smooth"
           >
             Dealership Staff Sign In
           </Link>
