@@ -10,7 +10,6 @@ interface LiveCallAgentPanelProps {
   language: "en" | "ml";
   isMuted: boolean;
   interimTranscript: string;
-  lastAssistantText?: string;
   activeTool?: string | null;
   getOutputLevel?: () => number;
   onToggleMute: () => void;
@@ -26,7 +25,6 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
   language,
   isMuted,
   interimTranscript,
-  lastAssistantText,
   activeTool,
   getOutputLevel,
   onToggleMute,

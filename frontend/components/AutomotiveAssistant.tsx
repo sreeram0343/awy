@@ -594,9 +594,6 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         language={language}
         isMuted={isMuted}
         interimTranscript={interimTranscript}
-        lastAssistantText={
-          [...conversation].reverse().find((turn) => turn.sender === "assistant")?.text
-        }
         activeTool={lastTool?.tool_name}
         getOutputLevel={() => call.current?.getLevel() ?? 0}
         onToggleMute={() => {
