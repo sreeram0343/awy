@@ -164,8 +164,18 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
                 <span className="text-indigo-200">
                   &ldquo;{interimTranscript}&rdquo;
                 </span>
-              ) : lastAssistantText ? (
-                <span className="line-clamp-2 text-slate-300">{lastAssistantText}</span>
+              ) : voiceState === "Speaking" ? (
+                <span className="text-emerald-200">
+                  {language === "ml"
+                    ? "AWY മറുപടി വായിക്കുന്നു — ഇടപെടാൻ Interrupt അമർത്തൂ."
+                    : "AWY is speaking — tap Interrupt anytime to respond."}
+                </span>
+              ) : voiceState === "Processing" ? (
+                <span className="text-cyan-200">
+                  {language === "ml"
+                    ? "നിങ്ങളുടെ മറുപടി തയ്യാറാക്കുന്നു..."
+                    : "Preparing grounded automotive response..."}
+                </span>
               ) : (
                 <span>
                   {language === "ml"

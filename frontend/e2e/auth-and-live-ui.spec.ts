@@ -47,9 +47,9 @@ test("live recommendation panel updates from discovery turns and live call panel
   ]);
 
   const panel = page.getByLabel("Live Recommendations and Discovery Profile");
-  await expect(panel.getByText("SUV")).toBeVisible();
-  await expect(panel.getByText("Automatic")).toBeVisible();
-  await expect(panel.getByText("₹15 Lakh")).toBeVisible();
+  await expect(panel.getByText("SUV", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Automatic", { exact: true })).toBeVisible();
+  await expect(panel.getByText("₹15 Lakh", { exact: true })).toBeVisible();
 
   await page.getByLabel("Speak to AWY").click();
   await expect(page.getByLabel("Live Call Agent Interface")).toBeVisible();
