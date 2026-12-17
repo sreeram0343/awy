@@ -33,8 +33,10 @@ def _numbers(text: str) -> str:
         return str(sum(NUMBERS[word] for word in match[0].split()))
 
     words = "|".join(NUMBERS)
+    cleaned = re.sub(r"(?<=\d),(?=\d)", "", text).replace("₹", "").replace("rupees", "")
+    cleaned = re.sub(r"\b(?:rs\.?|inr)\s*", " ", cleaned, flags=re.IGNORECASE)
     return re.sub(rf"\b(?:{words})(?: (?:one|two|three|four|five|six|seven|eight|nine))?\b",
-                  replace, re.sub(r"(?<=\d),(?=\d)", "", text).replace("₹", "").replace("rupees", ""))
+                  replace, cleaned)
 
 
 def _finance(text: str, req: dict) -> None:
@@ -211,19 +213,48 @@ def is_greeting_only(text: str) -> bool:
 
 
 def is_recommendation_or_comparison(text: str) -> bool:
-    """Detect open-ended recommendation, comparison, or model-specific queries."""
+    """Detect open-ended recommendation, comparison, vehicle list, or model-specific queries."""
     t = text.lower().strip()
+    if t == "show matching vehicles":
+        return False
     if re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b|താരതമ്യം", t):
         return True
+    has_vehicle_noun = bool(
+        re.search(
+            r"\b(car|cars|suv|suvs|sedan|sedans|hatchback|hatchbacks|bike|bikes|scooter|scooters|"
+            r"ev|evs|electric|hybrid|vehicle|vehicles|venhicles|vehciles|vehicals|models?|"
+            r"nexon|punch|creta|seltos|brezza|swift|baleno|fronx|elevate|city|verna|harrier|"
+            r"safari|xuv|scorpio|thar|tiago|altroz|innova|carens|ertiga|fortuner|victoris|classic|hunter|activa)\b"
+            r"|കാർ|വാഹനം|ഏതാണ്",
+            t,
+        )
+    )
+    if not has_vehicle_noun:
+        return False
     if re.search(
-        r"\b(which|what|best|top|suggest|recommend|shortlist|tell me about|pros and cons|worth buying|review of)\b",
-        t,
-    ) and re.search(
-        r"\b(car|cars|suv|suvs|sedan|hatchback|bike|bikes|scooter|ev|electric|hybrid|vehicle|nexon|punch|creta|seltos|brezza|swift|baleno|fronx|elevate|city|verna|harrier|safari|xuv|scorpio|thar|tiago|altroz|innova|carens|ertiga|fortuner|victoris|classic|hunter|activa)\b|കാർ|വാഹനം|ഏതാണ്",
+        r"\b(which|what|best|top|suggest|recommend|shortlist|list|options|available|tell me about|"
+        r"pros and cons|worth buying|review of|can i have|can you show|give me|cars under|vehicles (?:under|of|around|in))\b",
         t,
     ):
         return True
     return False
+
+
+def build_recommendation_search_query(text: str, reqs: dict) -> str:
+    """Normalize conversational or typo-prone queries into clean Indian automotive search queries."""
+    t = re.sub(r"\b(venhicles|vehciles|vehicals)\b", "vehicles", text.lower().strip())
+    if re.search(r"\b(list|options|suggest|recommend|best|top|cars|vehicles)\b", t) and reqs.get("max_price") and not re.search(
+        r"\b(nexon|punch|creta|seltos|brezza|swift|baleno|fronx|elevate|city|verna|harrier|safari|xuv|scorpio|thar|tiago|altroz|innova|carens|ertiga|fortuner)\b",
+        t,
+    ):
+        lakhs = reqs["max_price"] / 100000
+        price_str = f"{int(lakhs)} lakh" if lakhs.is_integer() else f"{lakhs:.1f} lakh"
+        body = reqs.get("body_type") or "cars"
+        fuel = f"{reqs['fuel_type']} " if reqs.get("fuel_type") and reqs["fuel_type"] != "Open" else ""
+        return f"best {fuel}{body} under {price_str} in India".strip()
+    if "india" not in t:
+        return f"{t} India"
+    return t
 
 
 def is_direct_finance_query(text: str, prior: Optional[dict] = None) -> bool:

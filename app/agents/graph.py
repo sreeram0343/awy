@@ -157,7 +157,8 @@ class AWYOrchestrator:
                     }
                 if discovery.is_recommendation_or_comparison(text):
                     reqs = discovery.collect(text, prior)
-                    search_resp = await web_search_service.search(text, max_results=4)
+                    search_query = discovery.build_recommendation_search_query(text, reqs)
+                    search_resp = await web_search_service.search(search_query, max_results=4)
                     results_dicts = [r.model_dump() for r in search_resp.results]
                     if results_dicts:
                         reply = await voice_service.answer_with_web_search(

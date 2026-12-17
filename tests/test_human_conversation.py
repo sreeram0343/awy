@@ -64,3 +64,40 @@ async def test_recommendation_query_uses_grounded_search_and_updates_memory(clie
     mem = data["session_memory"]
     assert mem["customer_requirements"]["max_price"] == 1500000.0
     assert len(mem["web_search_results"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_vehicle_list_with_rs_prefix_and_typo_parses_budget_and_responds(client, monkeypatch):
+    seen_queries = []
+
+    async def fake_search(query, max_results=5):
+        seen_queries.append(query)
+        return WebSearchResponse(
+            query=query,
+            provider="duckduckgo",
+            results=[
+                WebSearchResult(
+                    title="Best Cars Under 50 Lakh in India",
+                    url="https://example.com/cars-50-lakh",
+                    snippet="Popular options under ₹50 lakh include Toyota Fortuner, BMW X1, and Hyundai Ioniq 5.",
+                    source_name="example.com",
+                )
+            ],
+        )
+
+    monkeypatch.setattr(web_search_service, "search", fake_search)
+
+    res = await client.post(
+        "/api/v1/voice/text",
+        json={
+            "session_id": "human-list-50",
+            "text": "can i  have list of venhicles of rs.50 lakhs",
+            "synthesize_audio": False,
+        },
+    )
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["session_memory"]["customer_requirements"]["max_price"] == 5000000.0
+    assert "50 lakh" in seen_queries[0].lower()
+    assert "Fortuner" in data["response_text"]
+    assert len(data["session_memory"]["web_search_results"]) == 1

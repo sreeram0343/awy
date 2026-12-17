@@ -122,7 +122,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   const nextId = (prefix: string) => {
     msgSeqRef.current += 1;
-    return `${prefix}-${msgSeqRef.current}`;
+    return `${prefix}-${Date.now()}-${msgSeqRef.current}`;
   };
 
   useEffect(() => {
