@@ -1,10 +1,13 @@
-export const API_ORIGIN =
-  process.env.NEXT_PUBLIC_API_URL ||
-  (process.env.NEXT_PUBLIC_API_BASE_URL
-    ? process.env.NEXT_PUBLIC_API_BASE_URL.replace(/\/api\/v1\/?$/, "")
-    : process.env.NODE_ENV === "development"
+// Public values are embedded by Next.js at build time.
+const configuredUrl =
+  process.env.NEXT_PUBLIC_API_URL?.trim() ||
+  process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+
+export const API_ORIGIN = configuredUrl
+  ? configuredUrl.replace(/(?:\/api\/v1)?\/*$/, "")
+  : process.env.NODE_ENV === "development"
     ? "http://localhost:8000"
-    : "");
+    : "";
 
 export const API_V1_BASE = `${API_ORIGIN}/api/v1`;
 
