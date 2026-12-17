@@ -4,7 +4,7 @@
 
 AWY is a voice-first, self-improving agentic AI platform for automotive customer advocacy and dealership operations across Indian car and motorcycle dealerships (English & Malayalam), supporting pre-purchase discovery, deterministic financing, test drives, post-purchase vehicle ownership, maintenance & warranty guidance, and complaint resolution across three web routes (`/` Public Website, `/assistant` Customer Workspace, and `/staff` Dealership Operations Portal).
 
-See the [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), [Agent Architecture](docs/AGENT_ARCHITECTURE.md), [Database Schema](docs/DATABASE_SCHEMA.md), [Security Controls](docs/SECURITY.md), [Testing Guide](docs/TESTING.md), and [Verified Project Status](docs/PROJECT_STATUS.md).
+See the [Vercel deployment guide](frontend/README.md), [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), [Agent Architecture](docs/AGENT_ARCHITECTURE.md), [Database Schema](docs/DATABASE_SCHEMA.md), [Security Controls](docs/SECURITY.md), [Testing Guide](docs/TESTING.md), and [Verified Project Status](docs/PROJECT_STATUS.md).
 
 ---
 
@@ -119,7 +119,7 @@ Run `python -m alembic upgrade head` on a fresh database. Existing development d
 
 From a private operator terminal, use `python -m scripts.staff_access issue STAFF_ID DEALERSHIP_ID viewer` or replace `viewer` with `manager`. The command prints a personal credential once and stores its digest. Deliver it privately. The default lifetime is eight hours. Reissuing for the same staff ID rotates the credential. Use `python -m scripts.staff_access revoke STAFF_ID` to withdraw access.
 
-Start the frontend from `frontend` with `npm ci` and `npm run dev`, then open `/staff`. Development defaults to the API at localhost:8000. Production builds use same-origin `/api/v1` unless `NEXT_PUBLIC_API_BASE_URL` is set at build time. Use HTTPS and a trusted API origin. Managers can update lead status and request appointments. The dealer must separately confirm availability.
+Start the frontend from `frontend` with `npm ci` and `npm run dev`, then open `/staff`. Development defaults to the API at localhost:8000. Vercel builds require `NEXT_PUBLIC_API_URL` at build time. Other production builds default to same-origin `/api/v1`. Use HTTPS and a trusted API origin. Managers can update lead status and request appointments. The dealer must separately confirm availability.
 
 The [live browser testing guide](docs/TESTING.md#live-browser-handoff) covers the customer test-drive request and dealership handoff using disposable PostgreSQL.
 

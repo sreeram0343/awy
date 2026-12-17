@@ -33,8 +33,8 @@ Never commit `.env` files, API keys, or bearer tokens to Git. Use `awy/.env.exam
 
 | Variable | Required? | Default | Purpose |
 | --- | --- | --- | --- |
-| `NEXT_PUBLIC_API_ORIGIN` | Optional | `http://localhost:8000` | Backend HTTP origin |
-| `NEXT_PUBLIC_WS_ORIGIN` | Optional | Derived from `NEXT_PUBLIC_API_ORIGIN` | WebSocket origin for `/api/v1/voice/stream/{session_id}` |
+| `NEXT_PUBLIC_API_URL` | Required on Vercel | `http://localhost:8000` in development | HTTPS backend origin for HTTP and WebSocket calls. See [Vercel deployment](../frontend/README.md). |
+| `NEXT_PUBLIC_API_BASE_URL` | Optional legacy alternative | Unset | Used when `NEXT_PUBLIC_API_URL` is absent. An existing `/api/v1` suffix is accepted. |
 
 ---
 
