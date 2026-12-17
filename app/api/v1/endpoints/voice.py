@@ -460,6 +460,11 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
     Bidirectional streaming WebSocket for real-time audio input, speech output, and state synchronization.
     Supports interruption, live transcription, preference discovery, and adaptive speech audio.
     """
+    # HTTP CORS middleware does not handle WebSocket handshakes.
+    origin = websocket.headers.get("origin")
+    if settings.active_env == "production" and origin not in settings.cors_origins_list:
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     if len(session_id) > 128:
         await websocket.close(code=1008)

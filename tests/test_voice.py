@@ -373,3 +373,21 @@ async def test_name_mismatch_blocks_stream_before_synthesis(monkeypatch):
     await service.verify_identity()
     await service.verify_identity()
     assert requests == ["voices/configured", "voices/configured"]
+
+
+def test_production_voice_origins(monkeypatch):
+    from starlette.websockets import WebSocketDisconnect
+    from app.core.config import settings
+
+    origin = "https://awy.example.com"
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+    monkeypatch.setattr(settings, "ALLOWED_ORIGINS", origin)
+    client = TestClient(app)
+    path = "/api/v1/voice/stream/origin-test"
+    with client.websocket_connect(path, headers={"Origin": origin}) as socket:
+        assert socket.receive_json()["state"] == "listening"
+    for headers in ({}, {"Origin": origin + ".invalid"}):
+        with pytest.raises(WebSocketDisconnect) as closed:
+            with client.websocket_connect(path, headers=headers):
+                pytest.fail("Unexpected origin accepted")
+        assert closed.value.code == 1008
