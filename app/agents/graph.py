@@ -109,14 +109,6 @@ class AWYOrchestrator:
                         "route_target": "verification_handoff",
                         "final_response": reply,
                     }
-                if discovery.is_fact_question(text):
-                    reply = await voice_service.answer_automotive_fact(text, ml)
-                    return {
-                        "step_count": step, "current_intent": intent,
-                        "customer_requirements": reqs, "budget": reqs.get("max_price"),
-                        "active_agent": intent, "route_target": "verification_handoff",
-                        "final_response": reply,
-                    }
                 if discovery.is_direct_finance_query(text, prior):
                     reqs = discovery.collect(text, prior)
                     price = reqs.get("max_price") or 1200000.0
@@ -125,10 +117,12 @@ class AWYOrchestrator:
                         if name in text.lower() or f" {code.lower()} " in f" {text.lower()} ":
                             state_code = code
                             break
+                    category = "2W" if reqs.get("body_type") in ("Motorcycle", "Scooter") else "4W"
                     on_road = OnRoadPriceEngine.calculate_on_road_price(
                         state_code=state_code,
-                        ex_showroom_price=price,
+                        category=category,
                         fuel_type=reqs.get("fuel_type") or "Petrol",
+                        ex_showroom_price=price,
                     )
                     dp = reqs.get("down_payment") if reqs.get("down_payment") is not None else round(on_road["total_on_road_price"] * 0.2, 2)
                     months = reqs.get("tenure_months") or 60
@@ -151,6 +145,14 @@ class AWYOrchestrator:
                         "budget": reqs.get("max_price"),
                         "active_agent": "finance_calculation",
                         "route_target": "verification_handoff",
+                        "final_response": reply,
+                    }
+                if discovery.is_fact_question(text):
+                    reply = await voice_service.answer_automotive_fact(text, ml)
+                    return {
+                        "step_count": step, "current_intent": intent,
+                        "customer_requirements": reqs, "budget": reqs.get("max_price"),
+                        "active_agent": intent, "route_target": "verification_handoff",
                         "final_response": reply,
                     }
                 if discovery.is_recommendation_or_comparison(text):
