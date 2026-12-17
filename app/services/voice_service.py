@@ -396,22 +396,31 @@ class VoiceService:
                 logger.warning("Gemini web search synthesis failed: %s", type(exc).__name__)
 
         # Conversational grounded summary when Gemini is unconfigured or unavailable
+        import re as _re
+
+        def _clean_snippet(item: Dict[str, str]) -> str:
+            snippet = (item.get("snippet") or "").strip()
+            if snippet and snippet.lower() != "no summary available.":
+                return snippet
+            raw_title = (item.get("title") or "").strip()
+            return _re.split(r"\s*[|\-–]\s*(?:carwale|cardekho|autocar|zigwheels|autox|hindustan)", raw_title, flags=_re.IGNORECASE)[0].strip()
+
         intro = (
-            "ഇതിനെക്കുറിച്ച് ഞാൻ കണ്ടെത്തിയ പ്രധാന വിവരങ്ങൾ ഇവയാണ്:"
+            "നിങ്ങളുടെ ചോദ്യത്തിനായി ഞാൻ കണ്ടെത്തിയ പ്രധാന വിവരങ്ങൾ:"
             if ml
-            else "Here is what I found based on live automotive sources:"
+            else "Here is what I found from live automotive sources for your query:"
         )
-        bullets = [
-            f"- {item.get('title', '').strip()}: {item.get('snippet', '').strip()} [{idx}]"
-            if item.get("title")
-            else f"- {item.get('snippet', '').strip()} [{idx}]"
-            for idx, item in enumerate(active_results[:3], start=1)
-            if item.get("snippet")
-        ]
+        bullets = []
+        for idx, item in enumerate(active_results[:3], start=1):
+            text_part = _clean_snippet(item)
+            if text_part:
+                bullets.append(f"• {text_part} [{idx}]")
+        if not bullets:
+            return await self.answer_conversational_automotive_query(question=question, ml=ml)
         outro = (
-            "\n\nകൂടുതൽ വിശദമായ EMIയോ ടെസ്റ്റ് ഡ്രൈവോ വേണമെങ്കിൽ പറയൂ."
+            "\n\nഇവയിൽ ഏതെങ്കിലും മോഡലിന്റെ ഓൺ റോഡ് വിലയോ EMIയോ കണക്കാക്കണോ, അതോ ടെസ്റ്റ് ഡ്രൈവ് നോക്കണോ?"
             if ml
-            else "\n\nWould you like me to calculate the on-road price and EMI for one of these, or check test-drive slots?"
+            else "\n\nTell me which body style or specific model catches your eye, and I can run exact on-road & EMI estimates or check test-drive availability."
         )
         return f"{intro}\n\n" + "\n".join(bullets) + outro
 

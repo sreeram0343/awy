@@ -56,7 +56,16 @@ function AssistantWorkspace() {
         const rawHistory = window.localStorage.getItem("awy_customer_conversation");
         if (rawHistory) {
           const parsedHist = JSON.parse(rawHistory);
-          if (Array.isArray(parsedHist)) setConversation(parsedHist);
+          if (Array.isArray(parsedHist)) {
+            const seenIds = new Set<string>();
+            const normalized = parsedHist.map((item: ConversationTurn, idx: number) => {
+              const baseId = typeof item.id === "string" && item.id ? item.id : `restored-${idx}`;
+              const uniqueId = seenIds.has(baseId) ? `${baseId}-${idx}` : baseId;
+              seenIds.add(uniqueId);
+              return { ...item, id: uniqueId };
+            });
+            setConversation(normalized);
+          }
         }
       } catch {
         // Ignore corrupt local storage entries

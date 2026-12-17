@@ -203,6 +203,8 @@ def is_greeting_only(text: str) -> bool:
     )
     if re.match(greetings, t):
         return True
+    if re.match(r"^(?:thanks|thank you|ok thanks|okay thanks|cheers|നന്ദി)$", t):
+        return True
     # Short greeting + "how are you" phrases
     if re.match(r"^(?:hi|hello|hey)\b", t) and len(t.split()) <= 6 and not re.search(
         r"\b(suv|sedan|hatchback|car|bike|ev|electric|petrol|diesel|emi|lakh|budget|price|service|test drive)\b",
