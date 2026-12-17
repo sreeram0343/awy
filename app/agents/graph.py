@@ -14,6 +14,8 @@ from app.agents.state import AWYGraphState
 from app.core.logging import logger
 from app.models.agent_ops import AgentRun
 from app.models.customer import Customer
+from app.services.financial.emi_engine import EMIEngine
+from app.services.financial.on_road_price_engine import OnRoadPriceEngine
 from app.services.voice_service import voice_service
 from app.services.web_search_service import web_search_service
 from app.services.memory_service import memory_service
@@ -96,11 +98,92 @@ class AWYOrchestrator:
             if intent == "vehicle_discovery":
                 ml = _is_malayalam(text, state.get("language", "en"))
                 reqs = dict(prior)
+                if discovery.is_greeting_only(text):
+                    reply = discovery.greeting_reply(reqs, ml)
+                    return {
+                        "step_count": step,
+                        "current_intent": intent,
+                        "customer_requirements": reqs,
+                        "budget": reqs.get("max_price"),
+                        "active_agent": intent,
+                        "route_target": "verification_handoff",
+                        "final_response": reply,
+                    }
                 if discovery.is_fact_question(text):
                     reply = await voice_service.answer_automotive_fact(text, ml)
-                else:
+                    return {
+                        "step_count": step, "current_intent": intent,
+                        "customer_requirements": reqs, "budget": reqs.get("max_price"),
+                        "active_agent": intent, "route_target": "verification_handoff",
+                        "final_response": reply,
+                    }
+                if discovery.is_direct_finance_query(text, prior):
                     reqs = discovery.collect(text, prior)
-                    reply = discovery.respond(reqs, ml)
+                    price = reqs.get("max_price") or 1200000.0
+                    state_code = "KL"
+                    for code, name in (("MH", "maharashtra"), ("KA", "karnataka"), ("TN", "tamil nadu"), ("DL", "delhi")):
+                        if name in text.lower() or f" {code.lower()} " in f" {text.lower()} ":
+                            state_code = code
+                            break
+                    on_road = OnRoadPriceEngine.calculate_on_road_price(
+                        state_code=state_code,
+                        ex_showroom_price=price,
+                        fuel_type=reqs.get("fuel_type") or "Petrol",
+                    )
+                    dp = reqs.get("down_payment") if reqs.get("down_payment") is not None else round(on_road["total_on_road_price"] * 0.2, 2)
+                    months = reqs.get("tenure_months") or 60
+                    rate = reqs.get("rate") or 9.5
+                    emi_res = EMIEngine.calculate_emi(
+                        total_price=on_road["total_on_road_price"],
+                        down_payment=dp,
+                        tenure_months=months,
+                        annual_interest_rate=rate,
+                    )
+                    reply = (
+                        f"{state_code} സംസ്ഥാനത്ത് ₹{price:,.0f} എക്സ്-ഷോറൂം വിലയുള്ള വാഹനത്തിന് ഏകദേശം ₹{on_road['total_on_road_price']:,.0f} ഓൺ റോഡ് വിലയും ₹{dp:,.0f} ഡൗൺ പേയ്‌മെന്റോടെ {months} മാസത്തേക്ക് {rate:g}% പലിശയിൽ പ്രതിമാസം ₹{emi_res['monthly_emi']:,.2f} EMIയും വരും."
+                        if ml
+                        else f"For an ex-showroom price of ₹{price:,.0f} in {state_code}, the estimated on-road price is ₹{on_road['total_on_road_price']:,.0f} (including RTO & insurance). With ₹{dp:,.0f} down over {months} months at {rate:g}%, the estimated EMI is ₹{emi_res['monthly_emi']:,.2f}/month. Would you like to adjust the down payment or tenure?"
+                    )
+                    return {
+                        "step_count": step,
+                        "current_intent": "finance_calculation",
+                        "customer_requirements": reqs,
+                        "budget": reqs.get("max_price"),
+                        "active_agent": "finance_calculation",
+                        "route_target": "verification_handoff",
+                        "final_response": reply,
+                    }
+                if discovery.is_recommendation_or_comparison(text):
+                    reqs = discovery.collect(text, prior)
+                    search_resp = await web_search_service.search(text, max_results=4)
+                    results_dicts = [r.model_dump() for r in search_resp.results]
+                    if results_dicts:
+                        reply = await voice_service.answer_with_web_search(
+                            question=text,
+                            results=results_dicts,
+                            prior_results=state.get("retrieved_evidence") or [],
+                            ml=ml,
+                        )
+                    else:
+                        reply = await voice_service.answer_conversational_automotive_query(
+                            question=text,
+                            requirements=reqs,
+                            ml=ml,
+                        )
+                    return {
+                        "step_count": step,
+                        "current_intent": intent,
+                        "customer_requirements": reqs,
+                        "budget": reqs.get("max_price"),
+                        "retrieved_evidence": results_dicts if results_dicts else (state.get("retrieved_evidence") or []),
+                        "web_search_results": results_dicts,
+                        "web_search_error": search_resp.error,
+                        "active_agent": intent,
+                        "route_target": "verification_handoff",
+                        "final_response": reply,
+                    }
+                reqs = discovery.collect(text, prior)
+                reply = discovery.respond(reqs, ml)
                 return {
                     "step_count": step, "current_intent": intent,
                     "customer_requirements": reqs, "budget": reqs.get("max_price"),
@@ -392,7 +475,7 @@ class AWYOrchestrator:
                     "tool_results": tool_results,
                 }
 
-            if intent == "vehicle_discovery" and state.get("final_response"):
+            if intent in ("vehicle_discovery", "finance_calculation") and state.get("final_response"):
                 return {"execution_status": "completed"}
             elif intent == "appointment_coordination":
                 srv_sub = next((t for t in tool_results if t["tool_name"] == "request_service_appointment" and t["status"] == "success"), None)

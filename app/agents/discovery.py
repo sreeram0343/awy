@@ -1,5 +1,6 @@
 """Conversation policy for purchase planning. State lives in the SQL checkpoint."""
 import re
+from typing import Optional
 
 from app.services.financial.emi_engine import EMIEngine
 
@@ -186,6 +187,66 @@ def respond(req: dict, ml: bool = False) -> str:
            if gap > 0 else "That fits your monthly limit. Leave room for running costs.")
     return (f"At your {profile or 'vehicle'} budget of ₹{price:,.0f}, you'd borrow ₹{principal:,.0f}. "
             f"Assuming {rate:g}% annually for {months} months, estimated EMI is ₹{emi:,.2f}. {fit} {advice}")
+
+
+def is_greeting_only(text: str) -> bool:
+    """Detect greetings or small-talk queries without specific vehicle criteria."""
+    t = re.sub(r"[^\w\s\u0d00-\u0d7f]", "", text.lower()).strip()
+    if not t:
+        return True
+    greetings = (
+        r"^(hi+|hello+|hey+|good (?:morning|afternoon|evening)|namaste|namaskaram|"
+        r"how are you(?: today)?|whats up|what's up|who are you|what can you do|"
+        r"help me|hello awy|hi awy|നമസ്കാരം|ഹലോ|സുഖമാണോ)$"
+    )
+    if re.match(greetings, t):
+        return True
+    # Short greeting + "how are you" phrases
+    if re.match(r"^(?:hi|hello|hey)\b", t) and len(t.split()) <= 6 and not re.search(
+        r"\b(suv|sedan|hatchback|car|bike|ev|electric|petrol|diesel|emi|lakh|budget|price|service|test drive)\b",
+        t,
+    ):
+        return True
+    return False
+
+
+def is_recommendation_or_comparison(text: str) -> bool:
+    """Detect open-ended recommendation, comparison, or model-specific queries."""
+    t = text.lower().strip()
+    if re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b|താരതമ്യം", t):
+        return True
+    if re.search(
+        r"\b(which|what|best|top|suggest|recommend|shortlist|tell me about|pros and cons|worth buying|review of)\b",
+        t,
+    ) and re.search(
+        r"\b(car|cars|suv|suvs|sedan|hatchback|bike|bikes|scooter|ev|electric|hybrid|vehicle|nexon|punch|creta|seltos|brezza|swift|baleno|fronx|elevate|city|verna|harrier|safari|xuv|scorpio|thar|tiago|altroz|innova|carens|ertiga|fortuner|victoris|classic|hunter|activa)\b|കാർ|വാഹനം|ഏതാണ്",
+        t,
+    ):
+        return True
+    return False
+
+
+def is_direct_finance_query(text: str, prior: Optional[dict] = None) -> bool:
+    """Detect standalone on-road price or EMI estimation questions outside an active EMI step."""
+    t = text.lower().strip()
+    prior = prior or {}
+    if prior.get("max_price") and re.search(r"\b(down payment|monthly|tenure|years?|months?)\b", t):
+        return False
+    has_on_road = bool(re.search(r"\b(on[- ]?road|rto)\b", t))
+    has_amount = bool(AMOUNT.search(_numbers(t)))
+    return bool(has_on_road and has_amount)
+
+
+def greeting_reply(req: dict, ml: bool = False) -> str:
+    """Respond warmly like a human advisor while guiding the conversation naturally."""
+    if not req.get("body_type"):
+        req["pending"] = "body_type"
+        return (
+            "നമസ്കാരം! ഞാൻ AWY ആണ്, നിങ്ങളുടെ വാഹന സഹായി. പുതിയ കാറോ ബൈക്കോ തിരഞ്ഞെടുക്കാനും ഓൺ റോഡ് വിലയും EMIയും കണക്കാക്കാനും ടെസ്റ്റ് ഡ്രൈവ് ബുക്ക് ചെയ്യാനും ഞാൻ സഹായിക്കാം. ഏത് തരം വാഹനമാണ് വേണ്ടത്, SUV, ഹാച്ച്ബാക്ക്, സെഡാൻ അതോ മറ്റേതെങ്കിലും?"
+            if ml
+            else "Hi there! I'm doing great, thanks for asking. I'm AWY, your automotive advisor—I can help you compare cars or bikes, estimate on-road prices and EMIs, or arrange a test drive. What kind of vehicle would suit you best, an SUV, hatchback, sedan or something else?"
+        )
+    return respond(req, ml)
 
 
 def is_fact_question(text: str) -> bool:
