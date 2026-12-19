@@ -263,6 +263,56 @@ class VoiceService:
 
         return None, "text/plain", "unconfigured", 0.0, "unconfigured", "ELEVENLABS_API_KEY is not configured."
 
+    async def answer_conversational_automotive_query(
+        self,
+        question: str,
+        requirements: Optional[Dict[str, Any]] = None,
+        ml: bool = False,
+    ) -> str:
+        """Provide a warm, human-like automotive advisor reply when search results are empty or offline."""
+        reqs = requirements or {}
+        if self.gemini_client:
+            try:
+                req_summary = ", ".join(f"{k}={v}" for k, v in reqs.items() if k != "pending" and v is not None)
+                prompt = f"User query: {question}\nKnown preferences: {req_summary or 'none yet'}"
+                result = await asyncio.wait_for(
+                    self.gemini_client.aio.models.generate_content(
+                        model=settings.GEMINI_MODEL,
+                        contents=prompt,
+                        config=genai_types.GenerateContentConfig(
+                            system_instruction=(
+                                "You are AWY, a warm, knowledgeable human automotive advisor for Indian buyers. "
+                                "Answer the user's exact question clearly in 2 to 4 natural spoken sentences, "
+                                "highlighting practical trade-offs (safety, space, fuel economy, maintenance, budget fit). "
+                                "Do not invent exact showroom prices or dealership stock; keep advice grounded and helpful. "
+                                "End with one brief clarifying question. Respond in "
+                                + ("Malayalam." if ml else "English.")
+                            ),
+                            temperature=0.3,
+                            max_output_tokens=320,
+                        ),
+                    ),
+                    timeout=10,
+                )
+                if result.text and result.text.strip():
+                    return result.text.strip()
+            except Exception as exc:
+                logger.warning("Gemini conversational fallback failed: %s", type(exc).__name__)
+
+        if ml:
+            return (
+                "തീർച്ചയായും! മികച്ച വാഹനം തിരഞ്ഞെടുക്കാൻ സുരക്ഷാ റേറ്റിംഗ്, മൈലേജ്, പരിപാലന ചെലവ്, യാത്രാ ആവശ്യം എന്നിവ നോക്കാം. "
+                "നിങ്ങളുടെ കൃത്യമായ ബജറ്റും ഇഷ്ടമുള്ള ഇന്ധനവും പറയാമോ? അതുവഴി ഏറ്റവും അനുയോജ്യമായ ഓപ്ഷനുകളും EMIയും കണക്കാക്കാം."
+            )
+        budget = reqs.get("max_price")
+        budget_note = f" within your ₹{budget:,.0f} budget" if budget else ""
+        return (
+            f"Great question! When comparing options{budget_note}, look closely at 5-star crash safety, "
+            "rear-seat comfort, real-world mileage, and service network reliability in your city. "
+            "If you share whether you prioritize city convenience, highway stability, or low running cost (EV/Hybrid/Petrol), "
+            "I can narrow down the best trade-offs and run exact on-road EMI numbers for you."
+        )
+
     async def answer_automotive_fact(self, question: str, ml: bool) -> str:
         """Send only the current automotive question, never the customer profile or history."""
         unavailable = ("ഇപ്പോൾ ഈ വിവരം ഓൺലൈനിൽ സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല." if ml else
@@ -345,18 +395,34 @@ class VoiceService:
             except Exception as exc:
                 logger.warning("Gemini web search synthesis failed: %s", type(exc).__name__)
 
-        # Deterministic fallback when Gemini is unconfigured or unavailable
+        # Conversational grounded summary when Gemini is unconfigured or unavailable
+        import re as _re
+
+        def _clean_snippet(item: Dict[str, str]) -> str:
+            snippet = (item.get("snippet") or "").strip()
+            if snippet and snippet.lower() != "no summary available.":
+                return snippet
+            raw_title = (item.get("title") or "").strip()
+            return _re.split(r"\s*[|\-–]\s*(?:carwale|cardekho|autocar|zigwheels|autox|hindustan)", raw_title, flags=_re.IGNORECASE)[0].strip()
+
         intro = (
-            "വെബ് തിരയലിൽ നിന്ന് ലഭിച്ച വിവരങ്ങൾ:"
+            "നിങ്ങളുടെ ചോദ്യത്തിനായി ഞാൻ കണ്ടെത്തിയ പ്രധാന വിവരങ്ങൾ:"
             if ml
-            else "Here is what I found from the web:"
+            else "Here is what I found from live automotive sources for your query:"
         )
-        bullets = [
-            f"- {item.get('snippet', '').strip()} [{idx}]"
-            for idx, item in enumerate(active_results[:3], start=1)
-            if item.get("snippet")
-        ]
-        return f"{intro}\n\n" + "\n".join(bullets)
+        bullets = []
+        for idx, item in enumerate(active_results[:3], start=1):
+            text_part = _clean_snippet(item)
+            if text_part:
+                bullets.append(f"• {text_part} [{idx}]")
+        if not bullets:
+            return await self.answer_conversational_automotive_query(question=question, ml=ml)
+        outro = (
+            "\n\nഇവയിൽ ഏതെങ്കിലും മോഡലിന്റെ ഓൺ റോഡ് വിലയോ EMIയോ കണക്കാക്കണോ, അതോ ടെസ്റ്റ് ഡ്രൈവ് നോക്കണോ?"
+            if ml
+            else "\n\nTell me which body style or specific model catches your eye, and I can run exact on-road & EMI estimates or check test-drive availability."
+        )
+        return f"{intro}\n\n" + "\n".join(bullets) + outro
 
 
 voice_service = VoiceService()

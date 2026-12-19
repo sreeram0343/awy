@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { API_V1_BASE } from "../lib/api";
+import { useAuth } from "./AuthProvider";
 
 interface ServiceMilestone {
   km: number;
@@ -58,6 +59,7 @@ interface ComplaintItem {
 }
 
 export const OwnershipSupportView: React.FC = () => {
+  const { user } = useAuth();
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [category, setCategory] = useState<"4W" | "2W">("4W");
   const [fuelType, setFuelType] = useState("Petrol");
@@ -69,17 +71,17 @@ export const OwnershipSupportView: React.FC = () => {
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
 
   // Service booking form
-  const [srvName, setSrvName] = useState("");
+  const [srvName, setSrvName] = useState(user?.name || "");
   const [srvPhone, setSrvPhone] = useState("");
   const [srvVehicle, setSrvVehicle] = useState("Tata Nexon");
   const [srvType, setSrvType] = useState<"routine_service" | "warranty_claim" | "repair" | "diagnostic">("routine_service");
-  const [srvDate, setSrvDate] = useState("2027-04-12");
+  const [srvDate, setSrvDate] = useState(() => new Date(Date.now() + 86400_000).toISOString().slice(0, 10));
   const [srvSlot, setSrvSlot] = useState("09:30 AM");
   const [srvIssue, setSrvIssue] = useState("");
   const [srvConsent, setSrvConsent] = useState(false);
 
   // Complaint form
-  const [compName, setCompName] = useState("");
+  const [compName, setCompName] = useState(user?.name || "");
   const [compPhone, setCompPhone] = useState("");
   const [compVehicle, setCompVehicle] = useState("Tata Nexon");
   const [compCategory, setCompCategory] = useState<

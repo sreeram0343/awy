@@ -106,10 +106,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4">
       <div
         onClick={onClose}
-        className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs"
+        className="fixed inset-0 bg-slate-900/30 backdrop-blur-xs animate-awy-fade"
       />
 
-      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-awy-modal">
         <form onSubmit={handleCustomSubmit} className="flex items-center border-b border-slate-200 px-4 py-3">
           <SearchIcon className="mr-3 h-5 w-5 text-slate-400" />
           <input

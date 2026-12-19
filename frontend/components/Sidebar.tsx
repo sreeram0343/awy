@@ -63,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {mobileOpen && (
         <div
           onClick={onCloseMobile}
-          className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-xs md:hidden"
+          className="fixed inset-0 z-40 bg-slate-900/20 backdrop-blur-xs md:hidden animate-awy-fade"
         />
       )}
 
@@ -96,15 +96,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => handleSelect(item.id)}
-                  className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                  className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-smooth active:scale-[0.99] ${
                     isActive
-                      ? "bg-indigo-50 text-indigo-700 font-semibold"
+                      ? "bg-indigo-50 text-indigo-700 font-semibold shadow-2xs"
                       : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                   }`}
                 >
                   <span className="flex items-center space-x-3">
                     <Icon
-                      className={`h-4 w-4 ${
+                      className={`h-4 w-4 transition-transform duration-150 group-hover:scale-105 ${
                         isActive ? "text-indigo-600" : "text-slate-400 group-hover:text-slate-600"
                       }`}
                     />
@@ -145,8 +145,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             );
           })}
           <Link
+            href="/login"
+            className="mt-2 rounded-xl border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-center text-xs font-semibold text-indigo-700 hover:bg-indigo-100/70 transition-smooth"
+          >
+            Customer Google Sign In
+          </Link>
+          <Link
             href="/staff"
-            className="mt-2 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 transition"
+            className="mt-1.5 rounded-xl border border-slate-200 px-3 py-2 text-center text-xs font-semibold text-slate-600 hover:border-indigo-300 hover:text-indigo-700 transition-smooth"
           >
             Dealership Staff Sign In
           </Link>

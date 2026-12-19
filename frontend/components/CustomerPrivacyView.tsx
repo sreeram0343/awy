@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { API_V1_BASE } from "../lib/api";
+import { useAuth } from "./AuthProvider";
 
 interface CustomerPrivacyViewProps {
   onOpenVoiceSettings: () => void;
@@ -17,9 +19,10 @@ interface PreferenceItem {
 export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
   onOpenVoiceSettings,
 }) => {
-  const [name, setName] = useState("");
+  const { user } = useAuth();
+  const [name, setName] = useState(user?.name || "");
   const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(user?.email || "");
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [consentActive, setConsentActive] = useState(false);
   const [preferences, setPreferences] = useState<PreferenceItem[]>([]);
@@ -161,6 +164,41 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
     }
   };
 
+  const handleExportData = async () => {
+    if (!customerId) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await fetch(
+        `${API_V1_BASE}/memory/customers/${customerId}/export?dealership_id=apex-kerala-01`
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      const blob = new Blob([JSON.stringify(json.data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `awy-customer-export-${customerId.slice(0, 8)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatusMsg("Exported your profile, consents, preferences, leads, and appointments.");
+    } catch {
+      setErrorMsg("Failed to export customer data.");
+    }
+  };
+
+  const handleUnlinkLocalProfile = () => {
+    try {
+      window.localStorage.removeItem("awy_customer_id");
+    } catch {
+      // ignore
+    }
+    setCustomerId(null);
+    setPreferences([]);
+    setConsentActive(false);
+    setStatusMsg("Local profile unlinked from this browser.");
+  };
+
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
@@ -222,12 +260,20 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
               className="rounded-xl border border-slate-200 p-2.5 text-slate-800"
             />
           </div>
-          <button
-            type="submit"
-            className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white hover:bg-indigo-700"
-          >
-            Continue to Privacy Controls
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 px-4 py-2 font-semibold text-white transition-smooth hover:bg-indigo-700"
+            >
+              Continue to Privacy Controls
+            </button>
+            <Link
+              href="/login?next=/assistant?tab=settings"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 font-semibold text-slate-700 transition-smooth hover:bg-slate-100"
+            >
+              Sign in with Google
+            </Link>
+          </div>
         </form>
       ) : (
         <div className="space-y-6">
@@ -261,11 +307,27 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
               )}
               <button
                 type="button"
+                onClick={() => void handleExportData()}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-700 transition-smooth hover:bg-slate-50"
+              >
+                Export My Data
+              </button>
+              <button
+                type="button"
                 onClick={() => void handleDeleteMemory()}
                 className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 font-semibold text-red-700 hover:bg-red-100"
               >
                 Delete Stored Memory
               </button>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={handleUnlinkLocalProfile}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-medium text-slate-600 hover:bg-slate-100"
+                >
+                  Switch Profile
+                </button>
+              )}
             </div>
           </div>
 

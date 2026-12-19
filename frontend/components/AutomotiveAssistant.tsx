@@ -4,6 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CallAudio } from "../lib/voiceAudio";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
+import { LiveCallAgentPanel } from "./LiveCallAgentPanel";
+import {
+  DiscoveryRequirements,
+  ExecutedToolSummary,
+  LiveRecommendationPanel,
+} from "./LiveRecommendationPanel";
 
 export type VoiceLifecycleState =
   | "Ready"
@@ -43,6 +49,7 @@ interface AutomotiveAssistantProps {
   externalPrompt: string | null;
   onClearExternalPrompt: () => void;
   onOpenVoiceSettings: () => void;
+  onSwitchTab?: (tab: "finance" | "test_drives" | "ownership_support") => void;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -83,6 +90,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   externalPrompt,
   onClearExternalPrompt,
   onOpenVoiceSettings,
+  onSwitchTab,
 }) => {
   const [inputText, setInputText] = useState("");
   const [interimTranscript, setInterimTranscript] = useState("");
@@ -93,6 +101,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
+  const [showInsightsMobile, setShowInsightsMobile] = useState(false);
+
+  const [liveRequirements, setLiveRequirements] = useState<DiscoveryRequirements>({});
+  const [liveIntent, setLiveIntent] = useState<string | null>(null);
+  const [liveActiveAgent, setLiveActiveAgent] = useState<string | null>(null);
+  const [lastTool, setLastTool] = useState<ExecutedToolSummary | null>(null);
+  const [latestWebSources, setLatestWebSources] = useState<WebSearchSource[]>([]);
+  const [latestWebError, setLatestWebError] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const turnSeqRef = useRef(0);
@@ -101,7 +117,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   const nextId = (prefix: string) => {
     msgSeqRef.current += 1;
-    return `${prefix}-${msgSeqRef.current}`;
+    return `${prefix}-${Date.now()}-${msgSeqRef.current}`;
   };
 
   useEffect(() => {
@@ -109,7 +125,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   }, [conversation, voiceState]);
 
   const [inCall, setInCall] = useState(false);
-  const call = useRef<{ close: () => void; submit: (text: string) => void; silence: () => void } | null>(null);
+  const call = useRef<{
+    close: () => void;
+    submit: (text: string) => void;
+    silence: () => void;
+    interrupt: () => void;
+    getLevel: () => number;
+  } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const stopPlayback = useCallback(() => {
     audioRef.current?.pause();
@@ -141,14 +163,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
     };
     const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
-    if (!Recognition || !window.AudioContext) {
-      setVoiceError("Live calls require a browser with speech recognition and Web Audio.");
+    if (!window.AudioContext) {
+      setVoiceError("Live calls require a browser with Web Audio support.");
       return;
     }
-    const mic = new Recognition();
+    const mic = Recognition ? new Recognition() : null;
     const player = new CallAudio();
     let socket: WebSocket;
-    let closed = false, busy = false;
+    let closed = false, busy = false, micDisabled = !mic;
     let retries = 0, micRetries = 0, turn = 0;
     let reconnectTimer = 0, restartTimer = 0, pauseTimer = 0;
     let final = "", pending = "", spoken = "";
@@ -184,7 +206,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       setVoiceState("Processing");
       append("user", text);
       socket.send(JSON.stringify({ type:"text_input", turn_id: ++turn, text, language,
-        format:"pcm_24000", muted:mutedRef.current, customer_id:localStorage.getItem("awy_customer_id") }));
+        format:"pcm_24000", muted:mutedRef.current, web_search: webSearchEnabled,
+        customer_id:localStorage.getItem("awy_customer_id") }));
     };
 
     const connect = () => {
@@ -205,6 +228,19 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           retries = 0;
           spoken = event.text;
           append("assistant", event.text);
+        } else if (event.type === "tool_executed" && event.tool) {
+          setLastTool(event.tool as ExecutedToolSummary);
+        } else if (event.type === "memory_updated" && event.memory) {
+          const mem = event.memory;
+          if (mem.user_intent) setLiveIntent(String(mem.user_intent));
+          if (mem.active_agent) setLiveActiveAgent(String(mem.active_agent));
+          if (mem.customer_requirements && typeof mem.customer_requirements === "object") {
+            setLiveRequirements(mem.customer_requirements as DiscoveryRequirements);
+          }
+          if (Array.isArray(mem.web_search_results) && mem.web_search_results.length > 0) {
+            setLatestWebSources(mem.web_search_results as WebSearchSource[]);
+          }
+          setLatestWebError(mem.web_search_error ? String(mem.web_search_error) : null);
         } else if (event.type === "audio_chunk" && !mutedRef.current) {
           if (event.provider !== "elevenlabs" || event.mime_type !== "audio/pcm" || event.sample_rate !== 24000) {
             fail("Unexpected audio provider or format.");
@@ -214,7 +250,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             setVoiceState("Speaking");
             player.enqueue(event.data, () => { if (!busy) setVoiceState("Listening"); });
           } catch (error) { fail(String(error)); }
-        } else if (event.type === "error" || event.type === "audio_unavailable") {
+        } else if (event.type === "audio_unavailable") {
+          busy = false;
+          if (!mutedRef.current) {
+            setVoiceError(event.error_detail || "ElevenLabs audio is currently unavailable. Response shown as text.");
+          }
+          if (!player.playing) setVoiceState("Listening");
+        } else if (event.type === "error") {
           setVoiceError(event.message);
           busy = false;
           if (!player.playing) setVoiceState("Listening");
@@ -235,51 +277,69 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       };
     };
 
-    mic.continuous = true;
-    mic.interimResults = true;
-    mic.lang = language === "ml" ? "ml-IN" : "en-IN";
-    mic.onresult = (event) => {
-      if (closed) return;
-      micRetries = 0;
-      let interim = "";
-      for (let i = event.resultIndex ?? 0; i < event.results.length; i++) {
-        const result = event.results[i];
-        const text = result[0].transcript.trim();
-        if (!text || (player.playing && text.length > 12 && spoken.toLowerCase().includes(text.toLowerCase()))) continue;
-        interrupt();
-        if (result.isFinal) final = (final + " " + text).trim();
-        else interim += text;
-      }
-      setInterimTranscript((final + " " + interim).trim());
-      clearTimeout(pauseTimer);
-      if (final) {
-        const delay = interim ? 1500 : /(?:\d|\b(?:and|or|about|around|under|of))$/i.test(final) ? 650 : 350;
-        pauseTimer = window.setTimeout(() => submit(final), delay);
-      }
-    };
+    if (mic) {
+      mic.continuous = true;
+      mic.interimResults = true;
+      mic.lang = language === "ml" ? "ml-IN" : "en-IN";
+      mic.onresult = (event) => {
+        if (closed) return;
+        micRetries = 0;
+        let interim = "";
+        for (let i = event.resultIndex ?? 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          const text = result[0].transcript.trim();
+          if (
+            !text ||
+            (player.playing &&
+              text.length > 12 &&
+              spoken.toLowerCase().includes(text.toLowerCase()))
+          ) {
+            continue;
+          }
+          interrupt();
+          if (result.isFinal) final = (final + " " + text).trim();
+          else interim += text;
+        }
+        setInterimTranscript((final + " " + interim).trim());
+        clearTimeout(pauseTimer);
+        if (final) {
+          const delay = interim ? 1500 : /(?:\d|\b(?:and|or|about|around|under|of))$/i.test(final) ? 650 : 350;
+          pauseTimer = window.setTimeout(() => submit(final), delay);
+        }
+      };
+      mic.onerror = ({error}) => {
+        if (error === "no-speech") return;
+        if (error === "network" && ++micRetries < 4) return;
+        if (error === "network" || error === "service-not-allowed") {
+          micDisabled = true;
+          setVoiceError("Browser speech-to-text unavailable (" + error + "). Type below while AWY speaks live.");
+          return;
+        }
+        fail("Speech recognition: " + (error || "unknown error"));
+      };
+      mic.onend = () => {
+        if (!closed && !micDisabled) restartTimer = window.setTimeout(startMic, 150 * 2 ** micRetries);
+      };
+      mic.onstart = () => {};
+    } else {
+      setVoiceError("Speech recognition unavailable in this browser. Type below while AWY speaks live.");
+    }
     const startMic = () => {
-      if (!closed) {
+      if (!closed && mic && !micDisabled) {
         try { mic.start(); } catch (error) { fail(String(error)); }
       }
     };
-    mic.onerror = ({error}) => {
-      if (error === "no-speech") return;
-      if (error === "network" && ++micRetries < 4) return;
-      fail("Speech recognition: " + (error || "unknown error"));
-    };
-    mic.onend = () => {
-      if (!closed) restartTimer = window.setTimeout(startMic, 150 * 2 ** micRetries);
-    };
-    mic.onstart = () => {};
     call.current = {
       submit,
+      interrupt,
+      getLevel: () => player.getLevel(),
       silence: () => { player.stop(); if (!busy) setVoiceState("Listening"); },
       close: () => {
         closed = true;
         clearTimeout(reconnectTimer);
         clearTimeout(restartTimer);
         clearTimeout(pauseTimer);
-        mic.abort();
+        mic?.abort();
         socket?.close();
         player.close();
       }
@@ -359,8 +419,33 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           webSearchError: data.session_memory?.web_search_error || undefined,
         });
 
-        if (mutedRef.current || !data.audio_base64 || data.audio_provider !== "elevenlabs") {
-          if (!mutedRef.current) setVoiceError(data.error_detail || "No ElevenLabs audio received.");
+        if (data.tool_executed) {
+          setLastTool(data.tool_executed as ExecutedToolSummary);
+        }
+        if (data.session_memory) {
+          if (data.session_memory.user_intent) setLiveIntent(String(data.session_memory.user_intent));
+          if (data.session_memory.active_agent) setLiveActiveAgent(String(data.session_memory.active_agent));
+          if (
+            data.session_memory.customer_requirements &&
+            typeof data.session_memory.customer_requirements === "object"
+          ) {
+            setLiveRequirements(data.session_memory.customer_requirements as DiscoveryRequirements);
+          }
+          if (
+            Array.isArray(data.session_memory.web_search_results) &&
+            data.session_memory.web_search_results.length > 0
+          ) {
+            setLatestWebSources(data.session_memory.web_search_results as WebSearchSource[]);
+          }
+          setLatestWebError(data.session_memory.web_search_error || null);
+        }
+
+        if (mutedRef.current) {
+          setVoiceState("Ready");
+          return;
+        }
+        if (!data.audio_base64 || data.audio_provider !== "elevenlabs") {
+          setVoiceError(data.error_detail || "ElevenLabs audio is currently unavailable. Response shown as text.");
           setVoiceState("Ready");
           return;
         }
@@ -428,19 +513,37 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
   const handleRequestHumanAdvisor = async () => {
     setHandoffStatus("Submitting advisor handoff request...");
+    const userMsg = "I want to talk to a human dealership advisor.";
+    onAppendTurn({
+      id: nextId("u"),
+      sender: "user",
+      text: userMsg,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    });
     try {
+      const linkedCustomerId =
+        typeof window !== "undefined" ? window.localStorage.getItem("awy_customer_id") : null;
       const res = await fetch(`${API_V1_BASE}/agents/turn`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           conversation_id: sessionId,
-          user_input: "I want to talk to a human dealership advisor.",
+          user_input: userMsg,
           language,
           dealership_id: "apex-kerala-01",
+          customer_id: linkedCustomerId || null,
         }),
       });
       const json = await res.json();
-      setHandoffStatus(json.data?.response_text || "Escalated to dealership advisor.");
+      const replyText = json.data?.response_text || "Escalated to dealership advisor.";
+      setHandoffStatus(replyText);
+      onAppendTurn({
+        id: nextId("a"),
+        sender: "assistant",
+        text: replyText,
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        intent: json.data?.intent,
+      });
     } catch {
       setHandoffStatus("Unable to reach dealership escalation service right now.");
     }
@@ -504,45 +607,105 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           {conversation.length > 0 && (
             <button
               type="button"
-              onClick={() => { handleInterruptOrStop(); onClearConversation(); }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              onClick={() => {
+                handleInterruptOrStop();
+                setLiveRequirements({});
+                setLiveIntent(null);
+                setLiveActiveAgent(null);
+                setLastTool(null);
+                setLatestWebSources([]);
+                setLatestWebError(null);
+                onClearConversation();
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition-smooth hover:bg-slate-50"
             >
               New Session
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setShowInsightsMobile((prev) => !prev)}
+            className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1 text-xs font-semibold text-indigo-700 transition-smooth hover:bg-indigo-100 lg:hidden"
+          >
+            {showInsightsMobile ? "Hide Live Insights" : "Live Insights"}
+          </button>
         </div>
       </div>
 
+      <LiveCallAgentPanel
+        inCall={inCall}
+        voiceState={voiceState}
+        language={language}
+        isMuted={isMuted}
+        interimTranscript={interimTranscript}
+        activeTool={lastTool?.tool_name}
+        getOutputLevel={() => call.current?.getLevel() ?? 0}
+        onToggleMute={() => {
+          mutedRef.current = !isMuted;
+          setIsMuted(mutedRef.current);
+          if (mutedRef.current) stopPlayback();
+        }}
+        onInterrupt={() => call.current?.interrupt()}
+        onEndCall={handleInterruptOrStop}
+      />
+
       {voiceError && (
-        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700">
+        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 animate-awy-fade">
           {voiceError}
         </div>
       )}
 
       {handoffStatus && (
-        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800">
+        <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800 animate-awy-fade">
           {handoffStatus}
         </div>
       )}
 
-      <div className="mt-5 flex-1 space-y-5 overflow-y-auto pb-6">
+      <div className="mt-5 grid flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-12">
+        <div className="flex flex-col overflow-y-auto pb-6 lg:col-span-8">
         {conversation.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <p className="text-lg font-medium text-slate-800">
-              {language === "ml"
-                ? "ഏത് തരം വാഹനമാണ് വേണ്ടത്, SUV, ഹാച്ച്ബാക്ക്, സെഡാൻ അതോ മറ്റേതെങ്കിലും?"
-                : "What kind of vehicle are you considering, an SUV, hatchback, sedan or something else?"}
-            </p>
-            <p className="mt-2 text-sm text-slate-500">
-              {language === "ml" ? "മൈക്ക് അമർത്തി സംസാരിക്കാം." : "Tap the microphone to talk, or type your answer below."}
-            </p>
+          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
+            <div>
+              <p className="text-lg font-medium text-slate-800">
+                {language === "ml"
+                  ? "ഏത് തരം വാഹനമാണ് വേണ്ടത്, SUV, ഹാച്ച്ബാക്ക്, സെഡാൻ അതോ മറ്റേതെങ്കിലും?"
+                  : "What kind of vehicle are you considering, an SUV, hatchback, sedan or something else?"}
+              </p>
+              <p className="mt-2 text-sm text-slate-500">
+                {language === "ml" ? "മൈക്ക് അമർത്തി സംസാരിക്കാം." : "Tap the microphone to talk, or type your answer below."}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(language === "ml"
+                ? [
+                    "15 ലക്ഷത്തിൽ താഴെയുള്ള മികച്ച ഫാമിലി കാർ ഏതാണ്?",
+                    "കേരളത്തിൽ 12 ലക്ഷം വിലയുള്ള കാറിന്റെ ഓൺ റോഡ് വില എത്രയാണ്?",
+                    "എന്റെ വാഹനം എപ്പോഴാണ് സർവീസ് ചെയ്യേണ്ടത്?",
+                  ]
+                : [
+                    "Best family SUV under ₹15 lakh?",
+                    "What is the on-road price of a ₹12 lakh car in Kerala?",
+                    "Compare Tata Nexon vs Hyundai Creta",
+                    "When should I service my vehicle?",
+                  ]
+              ).map((starter) => (
+                <button
+                  key={starter}
+                  type="button"
+                  onClick={() => void sendQuery(starter)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-smooth hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
+                >
+                  {starter}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
             {conversation.map((turn) => (
               <div
                 key={turn.id}
-                className={`flex flex-col ${turn.sender === "user" ? "items-end" : "items-start"}`}
+                className={`flex flex-col animate-awy-enter ${turn.sender === "user" ? "items-end" : "items-start"}`}
               >
                 <div
                   className={`max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed ${
@@ -612,6 +775,25 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             <div ref={endRef} />
           </div>
         )}
+        </div>
+
+        <div
+          className={`overflow-y-auto pb-6 lg:col-span-4 lg:block ${
+            showInsightsMobile ? "block" : "hidden"
+          }`}
+        >
+          <LiveRecommendationPanel
+            language={language}
+            requirements={liveRequirements}
+            intent={liveIntent}
+            activeAgent={liveActiveAgent}
+            lastTool={lastTool}
+            webSearchSources={latestWebSources}
+            webSearchError={latestWebError}
+            onQuickPrompt={(prompt) => void sendQuery(prompt)}
+            onSwitchWorkspaceTab={onSwitchTab}
+          />
+        </div>
       </div>
 
       {/* Unified Voice + Text Input Bar */}

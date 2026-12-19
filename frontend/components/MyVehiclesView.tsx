@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { API_V1_BASE } from "../lib/api";
+import { useAuth } from "./AuthProvider";
 
 export interface OwnedVehicleRecord {
   id: string;
@@ -34,10 +35,11 @@ export const MyVehiclesView: React.FC<MyVehiclesViewProps> = ({
   onAskAI,
   onOpenOwnershipSupport,
 }) => {
+  const { user } = useAuth();
   const [customerId, setCustomerId] = useState<string | null>(null);
-  const [customerName, setCustomerName] = useState("");
+  const [customerName, setCustomerName] = useState(user?.name || "");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerEmail, setCustomerEmail] = useState(user?.email || "");
 
   const [ownedVehicles, setOwnedVehicles] = useState<OwnedVehicleRecord[]>([]);
   const [make, setMake] = useState("Tata");

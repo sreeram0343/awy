@@ -2,6 +2,7 @@
 
 import React, { useState, useId, useEffect } from "react";
 import { API_V1_BASE } from "../lib/api";
+import { useAuth } from "./AuthProvider";
 
 interface FinanceCalculatorProps {
   language: "en" | "ml";
@@ -18,15 +19,16 @@ interface OnRoadResult {
 
 interface EMIResult {
   monthly_emi: number;
-  loan_principal: number;
-  total_interest: number;
-  total_repayment: number;
+  principal_loan_amount: number;
+  total_interest_payable: number;
+  total_loan_repayment: number;
 }
 
 export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   language,
   onLeadCreated,
 }) => {
+  const { user } = useAuth();
   const [exShowroomPrice, setExShowroomPrice] = useState(1000000);
   const [vehicleName, setVehicleName] = useState("");
   const [stateCode, setStateCode] = useState<string>("KL");
@@ -41,9 +43,9 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
 
   // Lead Dispatch Modal state
   const [showLeadModal, setShowLeadModal] = useState<boolean>(false);
-  const [customerName, setCustomerName] = useState("");
+  const [customerName, setCustomerName] = useState(user?.name || "");
   const [customerPhone, setCustomerPhone] = useState("");
-  const [customerEmail, setCustomerEmail] = useState("");
+  const [customerEmail, setCustomerEmail] = useState(user?.email || "");
   const [consentGiven, setConsentGiven] = useState(false);
   const [submittingLead, setSubmittingLead] = useState(false);
   const [leadSuccessMsg, setLeadSuccessMsg] = useState("");
@@ -76,10 +78,27 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
         const onRoadJson = await onRoadRes.json();
         const orData = onRoadJson.data;
         const totalOnRoad = Number(orData.total_on_road_price || exShowroomPrice);
+        const rtoAmount = Number(
+          orData.rto_charges?.rto_tax_amount ??
+            orData.rto_tax?.tax_amount ??
+            orData.rto_tax_amount ??
+            0
+        );
+        const insuranceAmount = Number(
+          orData.insurance_charges?.total_insurance_premium ??
+            orData.insurance?.total_premium ??
+            orData.insurance_amount ??
+            0
+        );
+        const incidentalsAmount = Number(
+          typeof orData.incidental_charges === "object" && orData.incidental_charges !== null
+            ? orData.incidental_charges.total
+            : orData.incidental_charges ?? orData.fastag_and_charges ?? 0
+        );
         setOnRoadData({
-          rto_tax_amount: Number(orData.rto_tax?.tax_amount ?? orData.rto_tax_amount ?? 0),
-          insurance_amount: Number(orData.insurance?.total_premium ?? orData.insurance_amount ?? 0),
-          fastag_and_charges: Number(orData.incidental_charges ?? orData.fastag_and_charges ?? 500),
+          rto_tax_amount: rtoAmount,
+          insurance_amount: insuranceAmount,
+          fastag_and_charges: incidentalsAmount,
           total_on_road_price: totalOnRoad,
           rule_version: orData.rule_version,
         });
@@ -121,10 +140,10 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
   const insurance = onRoadData?.insurance_amount ?? 0;
   const handlingFastag = onRoadData?.fastag_and_charges ?? 0;
   const downPaymentAmount = Math.round((onRoadPrice * downPaymentPercent) / 100);
-  const loanAmount = emiData?.loan_principal ?? Math.max(0, onRoadPrice - downPaymentAmount);
+  const loanAmount = emiData?.principal_loan_amount ?? Math.max(0, onRoadPrice - downPaymentAmount);
   const monthlyEmi = emiData?.monthly_emi ?? 0;
-  const totalPayment = emiData?.total_repayment ?? 0;
-  const totalInterest = emiData?.total_interest ?? 0;
+  const totalPayment = emiData?.total_loan_repayment ?? 0;
+  const totalInterest = emiData?.total_interest_payable ?? 0;
   const principalShare = totalPayment > 0 ? (loanAmount / totalPayment) * 100 : 80;
   const interestShare = 100 - principalShare;
 
