@@ -190,6 +190,82 @@ class VoiceService:
             "failed": 0,
         }
 
+    @staticmethod
+    def _is_rate_limit_error(exc: Exception) -> bool:
+        code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        if code == 429:
+            return True
+        msg = str(exc).upper()
+        return "429" in msg or "RESOURCE_EXHAUSTED" in msg
+
+    @staticmethod
+    def _is_transient_capacity_error(exc: Exception) -> bool:
+        if isinstance(exc, (TimeoutError, asyncio.TimeoutError)):
+            return True
+        code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
+        if code in (500, 502, 503, 504):
+            return True
+        msg = str(exc).upper()
+        return any(k in msg for k in ("503", "UNAVAILABLE", "OVERLOADED", "DEADLINE_EXCEEDED"))
+
+    async def _generate_content(
+        self,
+        *,
+        contents: Any,
+        config: Any = None,
+        timeout: float = 12.0,
+    ) -> Any:
+        """
+        Calls Gemini text/research models strictly for text, web search, and tool reasoning.
+        Handles HTTP 429 RESOURCE_EXHAUSTED with short exponential backoff + fallback to
+        GEMINI_FALLBACK_MODEL (gemini-3.5-flash-lite), and immediately falls back on
+        transient 503 UNAVAILABLE / timeout spikes so live voice stays responsive.
+        """
+        primary = (settings.GEMINI_MODEL or "gemini-3.8-flash").strip()
+        fallback = (settings.GEMINI_FALLBACK_MODEL or "gemini-3.5-flash-lite").strip()
+
+        def _invoke(model_name: str):
+            kwargs: Dict[str, Any] = {"model": model_name, "contents": contents}
+            if config is not None:
+                kwargs["config"] = config
+            return asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(**kwargs),
+                timeout=timeout,
+            )
+
+        try:
+            return await _invoke(primary)
+        except Exception as exc:
+            is_429 = self._is_rate_limit_error(exc)
+            is_transient = self._is_transient_capacity_error(exc)
+            if not (is_429 or is_transient):
+                raise
+
+            if is_429:
+                logger.warning("gemini.rate_limited model=%s action=retry_backoff kind=%s", primary, type(exc).__name__)
+                await asyncio.sleep(0.35)
+                try:
+                    result = await _invoke(primary)
+                    logger.info("gemini.generate.recovered model=%s attempt=2", primary)
+                    return result
+                except Exception as retry_exc:
+                    exc = retry_exc
+                    if not (self._is_rate_limit_error(exc) or self._is_transient_capacity_error(exc)):
+                        raise
+
+            if fallback and fallback != primary:
+                logger.warning(
+                    "gemini.fallback primary=%s fallback=%s kind=%s",
+                    primary,
+                    fallback,
+                    type(exc).__name__,
+                )
+                await asyncio.sleep(0.15)
+                result = await _invoke(fallback)
+                logger.info("gemini.generate.recovered model=%s via=fallback", fallback)
+                return result
+            raise
+
     async def transcribe_audio(
         self, audio_bytes: bytes, mime_type: str = "audio/webm", language: str = "en"
     ) -> Tuple[str, float]:
@@ -209,17 +285,14 @@ class VoiceService:
             "Output ONLY the transcribed words with punctuation, no labels or commentary. "
             "If the audio contains only silence, static, or background noise with no intelligible speech, output exactly: __EMPTY__"
         )
-        response = await asyncio.wait_for(
-            self.gemini_client.aio.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=[
-                    genai_types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
-                    prompt,
-                ],
-                config=genai_types.GenerateContentConfig(
-                    temperature=0.0,
-                    max_output_tokens=256,
-                ),
+        response = await self._generate_content(
+            contents=[
+                genai_types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+                prompt,
+            ],
+            config=genai_types.GenerateContentConfig(
+                temperature=0.0,
+                max_output_tokens=256,
             ),
             timeout=15,
         )
@@ -279,15 +352,12 @@ class VoiceService:
         )
 
         try:
-            response = await asyncio.wait_for(
-                self.gemini_client.aio.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents="\n\n".join(prompt_parts),
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=system_instruction,
-                        temperature=0.2,
-                        max_output_tokens=360,
-                    ),
+            response = await self._generate_content(
+                contents="\n\n".join(prompt_parts),
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.2,
+                    max_output_tokens=360,
                 ),
                 timeout=10,
             )
@@ -335,24 +405,21 @@ class VoiceService:
             try:
                 req_summary = ", ".join(f"{k}={v}" for k, v in reqs.items() if k != "pending" and v is not None)
                 prompt = f"User query: {question}\nKnown preferences: {req_summary or 'none yet'}"
-                result = await asyncio.wait_for(
-                    self.gemini_client.aio.models.generate_content(
-                        model=settings.GEMINI_MODEL,
-                        contents=prompt,
-                        config=genai_types.GenerateContentConfig(
-                            system_instruction=(
-                                "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
-                                "Answer the user's exact question in 2 to 3 natural, concise spoken sentences optimized for voice. "
-                                "Connect practical trade-offs (safety, space, fuel economy, maintenance, budget fit) directly to the buyer's needs. "
-                                "Do not invent exact showroom prices, specs, or dealership stock; keep advice grounded. "
-                                "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000, 'kmpl', 'AMT'/'AT', slashes, or markdown bullets; "
-                                "use natural spoken phrasing like '8.5 lakh rupees', '18 kilometers per liter', and 'automatic'. "
-                                "Close with one brief, buying-forward clarifying question. Respond in "
-                                + ("Malayalam." if ml else "English.")
-                            ),
-                            temperature=0.3,
-                            max_output_tokens=320,
+                result = await self._generate_content(
+                    contents=prompt,
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=(
+                            "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
+                            "Answer the user's exact question in 2 to 3 natural, concise spoken sentences optimized for voice. "
+                            "Connect practical trade-offs (safety, space, fuel economy, maintenance, budget fit) directly to the buyer's needs. "
+                            "Do not invent exact showroom prices, specs, or dealership stock; keep advice grounded. "
+                            "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000, 'kmpl', 'AMT'/'AT', slashes, or markdown bullets; "
+                            "use natural spoken phrasing like '8.5 lakh rupees', '18 kilometers per liter', and 'automatic'. "
+                            "Close with one brief, buying-forward clarifying question. Respond in "
+                            + ("Malayalam." if ml else "English.")
                         ),
+                        temperature=0.3,
+                        max_output_tokens=320,
                     ),
                     timeout=10,
                 )
@@ -382,20 +449,21 @@ class VoiceService:
         if not self.gemini_client:
             return unavailable
         try:
-            result = await asyncio.wait_for(
-                self.gemini_client.aio.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=question,
-                    config=genai_types.GenerateContentConfig(
-                        tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
-                        system_instruction=(
-                            "Answer only the specific automotive question in two short spoken sentences. "
-                            "Use sourced facts, prefer manufacturer or government sources. "
-                            "Never list products, stock or offers. Never take actions. Respond in "
-                            + ("Malayalam." if ml else "English.")
-                        ),
+            result = await self._generate_content(
+                contents=question,
+                config=genai_types.GenerateContentConfig(
+                    tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
+                    system_instruction=(
+                        "Always run the Google Search tool before mentioning any car specification, model, or price. "
+                        "Answer only the specific automotive question in two short spoken sentences using sourced facts, "
+                        "preferring manufacturer or government sources. "
+                        "SPOKEN-TEXT RULE: Write currency and units in natural spoken form (e.g. '8.5 lakh rupees', '18 kilometers per liter'), "
+                        "never ₹, Rs, Rs., INR, or raw unformatted digits. "
+                        "Never list stock or offers. Never take actions. Respond in "
+                        + ("Malayalam." if ml else "English.")
                     ),
-                ), timeout=10,
+                ),
+                timeout=10,
             )
             metadata = result.candidates[0].grounding_metadata
             if metadata and metadata.grounding_chunks and result.text:
@@ -435,22 +503,19 @@ class VoiceService:
                     f"User Question: {question}\n\n"
                     f"Retrieved Web Search Results:\n{context_block}"
                 )
-                result = await asyncio.wait_for(
-                    self.gemini_client.aio.models.generate_content(
-                        model=settings.GEMINI_MODEL,
-                        contents=prompt,
-                        config=genai_types.GenerateContentConfig(
-                            system_instruction=(
-                                "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
-                                "Answer conversationally in concise spoken sentences using ONLY the retrieved web search results "
-                                "(never fabricate prices or specs from memory). "
-                                "Include inline source citations like [1], [2] corresponding to the numbered sources. "
-                                "Explicitly distinguish facts from the web results from general guidance; if results are incomplete, say so honestly. "
-                                "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000 or 1200000, 'kmpl', 'AMT'/'AT', slashes, "
-                                "or robotic bullet/header dumps. Write natural spoken forms like '5 lakh rupees', '8.5 lakh rupees', "
-                                "'12 thousand rupees', '18 kilometers per liter', and 'automatic'. "
-                                "End with one concise buying-forward next-step question. Respond in " + ("Malayalam." if ml else "English.")
-                            ),
+                result = await self._generate_content(
+                    contents=prompt,
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=(
+                            "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
+                            "Answer conversationally in concise spoken sentences using ONLY the retrieved web search results "
+                            "(never fabricate prices or specs from memory). "
+                            "Include inline source citations like [1], [2] corresponding to the numbered sources. "
+                            "Explicitly distinguish facts from the web results from general guidance; if results are incomplete, say so honestly. "
+                            "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000 or 1200000, 'kmpl', 'AMT'/'AT', slashes, "
+                            "or robotic bullet/header dumps. Write natural spoken forms like '5 lakh rupees', '8.5 lakh rupees', "
+                            "'12 thousand rupees', '18 kilometers per liter', and 'automatic'. "
+                            "End with one concise buying-forward next-step question. Respond in " + ("Malayalam." if ml else "English.")
                         ),
                     ),
                     timeout=15,
@@ -530,30 +595,27 @@ class VoiceService:
             f"Baseline structured draft (preserve all prices/sources verbatim):\n{deterministic}"
         )
         try:
-            result = await asyncio.wait_for(
-                self.gemini_client.aio.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=prompt,
-                    config=genai_types.GenerateContentConfig(
-                        system_instruction=(
-                            "You are a sharp, trustworthy Car Buying Advisor for AWY operating on a strict 3-phase workflow:\n"
-                            "- Phase 1 (Quick Qualification): Max 1-2 turns to collect budget, payment method (cash vs. loan/EMI), and core preference; once budget plus at least one core preference are known, move immediately to Phase 2.\n"
-                            "- Phase 2 (Mandatory Web Research & Hard Filtering): You may ONLY recommend vehicles from FILTERED VERIFIED CANDIDATES below. NEVER invent cars, trims, specs, or prices from memory. Ensure exact trim and transmission match the buyer's request.\n"
-                            "- Phase 3 (Consultative Sales Persuasion & Zero-Match Fallback): Instead of reading a dry spec sheet, pitch 1 top pick (and optionally 1 strong runner-up). "
-                            "Connect every feature directly to the buyer's stated need (personal benefit), cite one standout real-world strength/proof from the retrieved results (safety, resale, fuel economy, or low maintenance), "
-                            "address the single biggest trade-off candidly upfront and explain why it is still the right call for their use case, "
-                            "and close with one concise buying-forward question (e.g., whether to calculate monthly EMI for this trim or compare it side-by-side with the runner-up). "
-                            "Keep any over-budget model strictly labeled as 'Slightly Over Budget' as a brief separate note.\n"
-                            "SPOKEN-TEXT FORMATTING RULE (critical for TTS): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
-                            "Write Indian currency in natural spoken form ('5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'). "
-                            "Write 'kilometers per liter' instead of 'kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, and avoid slashes, markdown headers, or long bullet dumps. "
-                            "Keep the entire reply concise, warm, natural, and voice-friendly (3 to 5 crisp sentences). "
-                            "Preserve every price figure, price basis (ex-showroom or on-road), EMI assumption, and source citation faithfully to the baseline data. "
-                            "Respond in " + ("Malayalam." if ml else "English.")
-                        ),
-                        temperature=0.25,
-                        max_output_tokens=500,
+            result = await self._generate_content(
+                contents=prompt,
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=(
+                        "You are a sharp, trustworthy Car Buying Advisor for AWY operating on a strict 3-phase workflow:\n"
+                        "- Phase 1 (Quick Qualification): Max 1-2 turns to collect budget, payment method (cash vs. loan/EMI), and core preference; once budget plus at least one core preference are known, move immediately to Phase 2.\n"
+                        "- Phase 2 (Mandatory Web Research & Hard Filtering): You may ONLY recommend vehicles from FILTERED VERIFIED CANDIDATES below. NEVER invent cars, trims, specs, or prices from memory. Ensure exact trim and transmission match the buyer's request.\n"
+                        "- Phase 3 (Consultative Sales Persuasion & Zero-Match Fallback): Instead of reading a dry spec sheet, pitch 1 top pick (and optionally 1 strong runner-up). "
+                        "Connect every feature directly to the buyer's stated need (personal benefit), cite one standout real-world strength/proof from the retrieved results (safety, resale, fuel economy, or low maintenance), "
+                        "address the single biggest trade-off candidly upfront and explain why it is still the right call for their use case, "
+                        "and close with one concise buying-forward question (e.g., whether to calculate monthly EMI for this trim or compare it side-by-side with the runner-up). "
+                        "Keep any over-budget model strictly labeled as 'Slightly Over Budget' as a brief separate note.\n"
+                        "SPOKEN-TEXT FORMATTING RULE (critical for TTS): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
+                        "Write Indian currency in natural spoken form ('5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'). "
+                        "Write 'kilometers per liter' instead of 'kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, and avoid slashes, markdown headers, or long bullet dumps. "
+                        "Keep the entire reply concise, warm, natural, and voice-friendly (3 to 5 crisp sentences). "
+                        "Preserve every price figure, price basis (ex-showroom or on-road), EMI assumption, and source citation faithfully to the baseline data. "
+                        "Respond in " + ("Malayalam." if ml else "English.")
                     ),
+                    temperature=0.25,
+                    max_output_tokens=500,
                 ),
                 timeout=12,
             )
