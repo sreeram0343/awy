@@ -2,6 +2,8 @@
 
 *With you, beyond the purchase.*
 
+Live calls require HTTPS or localhost and microphone permission. During a call, AWY detects speech locally and sends short WAV clips to the backend for Gemini transcription. It tries the configured lightweight fallback model first for speech. Browser recognition is a fallback when capture or server transcription is unavailable. Speak over a reply to interrupt it, or tap Interrupt. End call stops microphone capture. Mute Audio only silences playback.
+
 AWY is a voice-first, self-improving agentic AI platform for automotive customer advocacy and dealership operations across Indian car and motorcycle dealerships (English & Malayalam), supporting pre-purchase discovery, deterministic financing, test drives, post-purchase vehicle ownership, maintenance & warranty guidance, and complaint resolution across three web routes (`/` Public Website, `/assistant` Customer Workspace, and `/staff` Dealership Operations Portal).
 
 See the [Vercel deployment guide](frontend/README.md), [Product Specification](docs/PRODUCT_SPEC.md), [Environment Setup](docs/ENV_SETUP.md), [User Journeys](docs/USER_JOURNEYS.md), [Agent Architecture](docs/AGENT_ARCHITECTURE.md), [Database Schema](docs/DATABASE_SCHEMA.md), [Security Controls](docs/SECURITY.md), [Testing Guide](docs/TESTING.md), and [Verified Project Status](docs/PROJECT_STATUS.md).

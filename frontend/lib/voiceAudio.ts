@@ -14,6 +14,18 @@ export class CallAudio {
   }
 
   resume() { return this.context.resume(); }
+  async capture(stream: MediaStream, onStart: () => void, onClip: (wav: string) => void) {
+    const ctx = this.context;
+    await ctx.audioWorklet.addModule("/call-input.js");
+    const input = ctx.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(ctx, "awy-call-input", { numberOfOutputs: 0 });
+    node.port.onmessage = ({data}) => {
+      if (data === "start") onStart();
+      else onClip(data.length ? encodeWav(data, ctx.sampleRate) : "");
+    };
+    input.connect(node);
+    return () => { input.disconnect(); node.port.close(); };
+  }
   get playing() { return this.sources.size > 0; }
 
   getLevel(): number {
@@ -75,4 +87,27 @@ export class CallAudio {
     this.stop();
     void this.context.close();
   }
+}
+
+function encodeWav(samples: Int16Array, rate: number) {
+  const bytes = new Uint8Array(44 + samples.byteLength);
+  const view = new DataView(bytes.buffer);
+  const ascii = new TextEncoder();
+  bytes.set(ascii.encode("RIFF"));
+  view.setUint32(4, bytes.length - 8, true);
+  bytes.set(ascii.encode("WAVEfmt "), 8);
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true);
+  view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  bytes.set(ascii.encode("data"), 36);
+  view.setUint32(40, samples.byteLength, true);
+  new Int16Array(bytes.buffer, 44).set(samples);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 8192)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+  return btoa(binary);
 }

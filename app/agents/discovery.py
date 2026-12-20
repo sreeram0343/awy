@@ -81,7 +81,7 @@ def _finance(text: str, req: dict) -> None:
             continue
         down = r"(?:down(?: ?payment)?|dp|upfront|ഡൗൺ)"
         monthly = r"(?:monthly(?: emi)?|emi|per month|a month|/month|പ്രതിമാസം)"
-        link = r"(?:\s+(?:of|is|around|about|up to|at|would be))?\s*[:=]?$"
+        link = r"(?:\s+(?:of|is|around|about|up to|to|at|would be))?\s*[:=]?$"
         if re.search(r"(?:budget|price|cost|ബജറ്റ്)" + link, before) or after.startswith("budget"):
             key = "max_price"
         elif re.match(down, after) or re.search(down + link, before):

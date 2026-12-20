@@ -4,6 +4,26 @@ from app.services.voice_service import voice_service
 
 
 @pytest.mark.asyncio
+async def test_spoken_budget_recall_preserves_plan(client):
+    async def ask(text, session="voice-recall"):
+        response = await client.post("/api/v1/voice/text", json={
+            "session_id": session, "text": text, "synthesize_audio": False,
+        })
+        assert response.status_code == 200
+        return response.json()["data"]
+
+    await ask("I want a sedan under twelve lakh rupees.")
+    await ask("Petrol automatic")
+    assert "1,200,000" in (await ask("What was my budget?"))["response_text"]
+    changed = await ask("Actually change my budget to 15 lakh")
+    recalled = await ask("What's my budget again?")
+    assert "1,500,000" in recalled["response_text"]
+    assert recalled["session_memory"]["customer_requirements"] == changed["session_memory"]["customer_requirements"]
+    assert "pay in full" in (await ask("city"))["response_text"]
+    assert "don't have a budget" in (await ask("What was my budget?", "fresh"))["response_text"]
+
+
+@pytest.mark.asyncio
 async def test_voice_and_agent_share_a_plan_without_inventory(client, monkeypatch):
     async def unexpected(*args, **kwargs):
         pytest.fail("Discovery must not search inventory")

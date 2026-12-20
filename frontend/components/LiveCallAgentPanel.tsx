@@ -166,7 +166,7 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
                 <span className="text-emerald-200">
                   {language === "ml"
                     ? "AWY മറുപടി വായിക്കുന്നു — ഇടപെടാൻ Interrupt അമർത്തൂ."
-                    : "AWY is speaking — tap Interrupt anytime to respond."}
+                    : "Speak to interrupt AWY or tap Interrupt."}
                 </span>
               ) : voiceState === "Processing" ? (
                 <span className="text-cyan-200">
@@ -178,7 +178,7 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
                 <span>
                   {language === "ml"
                     ? "വാഹന ആവശ്യങ്ങൾ അല്ലെങ്കിൽ ബജറ്റ് സംസാരിക്കൂ."
-                    : "Speak your budget, vehicle type, or EMI question."}
+                    : "Speak naturally. Gemini transcribes your voice during the call."}
                 </span>
               )}
             </p>

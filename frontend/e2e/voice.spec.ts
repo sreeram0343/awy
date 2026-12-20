@@ -1,5 +1,41 @@
 import { expect, test } from "@playwright/test";
 
+test("a microphone utterance reaches transcription without native recognition", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "mediaDevices", { value: {
+      getUserMedia: async () => {
+        const context = new AudioContext();
+        const output = context.createMediaStreamDestination();
+        const tone = context.createOscillator();
+        tone.connect(output);
+        tone.start(context.currentTime + 0.6);
+        tone.stop(context.currentTime + 1.1);
+        return output.stream;
+      },
+    } });
+  });
+  let clips = 0;
+  await page.route("**/voice/transcribe", async route => {
+    const clip = route.request().postDataJSON();
+    expect(clip.mime_type).toBe("audio/wav");
+    const bytes = Buffer.from(clip.audio_base64, "base64");
+    expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
+    clips++;
+    await route.fulfill({ json: { data: { transcript: "Petrol automatic" } } });
+  });
+  const turns: string[] = [];
+  await page.routeWebSocket("**/voice/stream/*", socket => socket.onMessage(raw => {
+    const msg = JSON.parse(String(raw));
+    if (msg.type === "text_input") turns.push(msg.source + ":" + msg.text);
+  }));
+  await page.goto("/assistant");
+  await page.getByLabel("Speak to AWY").click();
+  await expect.poll(() => turns).toEqual(["voice:Petrol automatic"]);
+  await page.getByText("End call", { exact: true }).click();
+  expect(clips).toBe(1);
+});
+
 test("a muted Malayalam voice-agent turn returns its answer in the assistant", async ({ page }) => {
   await page.goto("/assistant");
   await page.getByRole("button", { name: "Mute Audio", exact: true }).click();
@@ -79,6 +115,8 @@ test("a spoken answer continues the same plan as typed answers", async ({ page }
 
 test("continuous calls drain PCM, interrupt, reconnect and reject stale audio", async ({ page }) => {
   await page.addInitScript(() => {
+    // Exercise the browser recognition fallback without a real microphone prompt.
+    Object.defineProperty(navigator, "mediaDevices", { value: undefined });
     const root = document.createElement("div"); window.addEventListener("DOMContentLoaded", () => document.body.append(root)); root.id = "audio-test";
     const start = AudioBufferSourceNode.prototype.start;
     AudioBufferSourceNode.prototype.start = function (...args) {

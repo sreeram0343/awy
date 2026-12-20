@@ -171,6 +171,9 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     const mic = Recognition ? new Recognition() : null;
     const player = new CallAudio();
     let micStream: MediaStream | null = null;
+    let releaseCapture: (() => void) | undefined;
+    let transcription: AbortController | undefined;
+    let pendingSource: "voice" | "typed" = "typed";
     let socket: WebSocket;
     let closed = false, busy = false, micDisabled = !mic;
     let retries = 0, micRetries = 0, turn = 0;
@@ -195,6 +198,9 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       onAppendTurn({ id: nextId(sender), sender, text, timestamp: new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) });
 
     const interrupt = () => {
+      if (transcription) setVoiceState("Listening");
+      transcription?.abort();
+      transcription = undefined;
       if (!busy && !player.playing) return;
       turn++;
       busy = false;
@@ -206,11 +212,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     };
     const submit = (text: string, source: "voice" | "typed" = "typed") => {
       if (closed || !text.trim()) return;
+      transcription?.abort();
+      transcription = undefined;
       clearTimeout(pauseTimer);
       final = "";
       setInterimTranscript("");
       if (socket.readyState !== WebSocket.OPEN) {
         pending = (pending + " " + text).trim();
+        pendingSource = source;
         return;
       }
       interrupt();
@@ -230,7 +239,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         if (closed) return;
         setVoiceState("Listening");
         if (pending) {
-          submit(pending);
+          submit(pending, pendingSource);
           pending = "";
         }
       };
@@ -343,16 +352,55 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         if (!closed && !micDisabled) restartTimer = window.setTimeout(startMic, 150 * 2 ** micRetries);
       };
       mic.onstart = () => {};
-    } else {
-      setVoiceError("Speech recognition unavailable in this browser. Type below while AWY speaks live.");
     }
     const startMic = () => {
       if (!closed && mic && !micDisabled) {
         try { mic.start(); } catch (error) { fail(String(error)); }
       }
     };
-    const enableEchoCancellation = async () => {
-      if (!navigator.mediaDevices?.getUserMedia) return;
+    const transcribe = async (wav: string) => {
+      if (closed || !wav) return;
+      const controller = new AbortController();
+      transcription = controller;
+      setVoiceState("Processing");
+      const timeout = window.setTimeout(() => controller.abort(), 20000);
+      try {
+        const response = await fetch(`${API_V1_BASE}/voice/transcribe`, {
+          method: "POST", signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ audio_base64: wav, mime_type: "audio/wav", language }),
+        });
+        if (closed || transcription !== controller) return;
+        if (response.status === 503 && mic && !micDisabled) {
+          releaseCapture?.();
+          releaseCapture = undefined;
+          setVoiceState("Listening");
+          setVoiceError("Switching to browser speech recognition. Please repeat your question.");
+          startMic();
+          return;
+        }
+        if (!response.ok) throw new Error("Transcription unavailable");
+        const text = (await response.json()).data?.transcript?.trim();
+        if (closed || transcription !== controller || controller.signal.aborted) return;
+        if (text && !isLikelySelfEcho(text, recentSpoken, {
+          isPlaying: player.playing, msSincePlaybackEnded: msSincePlayback(),
+        })) submit(text, "voice");
+        else setVoiceState("Listening");
+      } catch {
+        if (closed || transcription !== controller) return;
+        setVoiceState("Listening");
+        setVoiceError("Couldn't transcribe your speech. Please repeat or type below.");
+      } finally {
+        clearTimeout(timeout);
+        if (transcription === controller) transcription = undefined;
+      }
+    };
+    const startCapture = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        if (mic) startMic();
+        else setVoiceError("Microphone unavailable. Type below while AWY speaks live.");
+        return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
@@ -366,12 +414,22 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           return;
         }
         micStream = stream;
+        releaseCapture = await player.capture(stream, () => {
+          if (closed) return;
+          interrupt();
+          setVoiceState("Listening");
+        }, transcribe);
+        if (closed) releaseCapture();
       } catch (err) {
         if (closed) return;
         const name = err instanceof DOMException ? err.name : "";
         if (name === "NotAllowedError" || name === "PermissionDeniedError") {
           micDisabled = true;
           setVoiceError("Microphone permission denied. Allow mic access or type below while AWY speaks live.");
+        } else if (mic) {
+          startMic();
+        } else {
+          setVoiceError("Microphone unavailable. Type below while AWY speaks live.");
         }
       }
     };
@@ -390,6 +448,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       },
       close: () => {
         closed = true;
+        transcription?.abort();
+        releaseCapture?.();
         clearTimeout(reconnectTimer);
         clearTimeout(restartTimer);
         clearTimeout(pauseTimer);
@@ -405,7 +465,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     setInCall(true);
     void player.resume().catch(error => fail(String(error)));
     connect();
-    void enableEchoCancellation().then(() => startMic());
+    void startCapture();
   };
 
   const sendQuery = useCallback(
@@ -942,7 +1002,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
           <span>
-            {language === "ml" ? "ഒരു സമയം ഒരു ചോദ്യം" : "We’ll work through your preferences one question at a time."}
+            {language === "ml" ? "കോളിൽ നിങ്ങളുടെ ശബ്ദം ജെമിനി എഴുത്താക്കി മാറ്റുന്നു." : "Live calls send speech to Gemini for transcription."}
           </span>
           <button
             type="button"

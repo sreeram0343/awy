@@ -60,6 +60,26 @@ class AWYOrchestrator:
                 }
 
             text = state.get("user_input", "")
+            # Answer from the checkpoint without advancing the pending question.
+            if re.fullmatch(
+                r"(?:(?:please )?(?:what(?:'s| is| was) my (?:on[- ]road )?budget|"
+                r"what budget did i (?:give you|mention|set)|(?:do you )?remember my budget|"
+                r"remind me (?:of|about) my budget)|എന്റെ ബജറ്റ് എത്ര(?:യാണ്|യായിരുന്നു)?)"
+                r"(?: again)?[.?!]*", text.strip(), re.I
+            ):
+                reqs = dict(state.get("customer_requirements") or {})
+                amount = reqs.get("max_price")
+                ml = _is_malayalam(text, state.get("language", "en"))
+                if amount:
+                    reply = f"നിങ്ങളുടെ ബജറ്റ് ₹{amount:,.0f} ആണ്." if ml else f"Your budget is ₹{amount:,.0f}."
+                else:
+                    reply = "നിങ്ങളുടെ ബജറ്റ് എത്രയാണ്?" if ml else "I don't have a budget yet. What is your limit?"
+                return {
+                    "step_count": step, "current_intent": "vehicle_discovery",
+                    "customer_requirements": reqs, "budget": amount,
+                    "active_agent": "vehicle_discovery", "route_target": "verification_handoff",
+                    "final_response": reply,
+                }
             if state.get("web_search"):
                 ml = _is_malayalam(text, state.get("language", "en"))
                 prior_evidence = state.get("retrieved_evidence") or []

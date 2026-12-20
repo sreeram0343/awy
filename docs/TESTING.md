@@ -1,5 +1,9 @@
 # Testing Guide
 
+## Voice release check
+
+Run the voice Playwright suite and backend discovery tests. The browser suite uses a generated tone and a mocked transcript for capture, plus simulated recognition and audio frames for reconnect tests. Separately check HTTPS with synthetic buyer speech, a real provider account and approved test spend. Confirm a single transcript per utterance, non-silent 24 kHz ElevenLabs output, and no stale audio after interruption. State a ₹12 lakh budget, ask for recall, correct to ₹15 lakh and repeat after reload. Check that a new session has no budget. Measure from end of input to first output signal. Keep physical microphone, echo and listener checks separate.
+
 ## Backend (Windows PowerShell & Linux)
 
 ```powershell

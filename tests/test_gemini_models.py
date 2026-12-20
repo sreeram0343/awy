@@ -7,6 +7,19 @@ from app.core.config import Settings, settings
 from app.services.voice_service import voice_service
 
 
+@pytest.mark.asyncio
+async def test_live_transcription_tries_lite_first_and_recovers(monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "offline-test")
+    generate = AsyncMock(side_effect=[TimeoutError(), SimpleNamespace(text="Petrol automatic")])
+    monkeypatch.setattr(voice_service, "gemini_client",
+                        SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate))))
+    monkeypatch.setattr(settings, "GEMINI_MODEL", "primary")
+    monkeypatch.setattr(settings, "GEMINI_FALLBACK_MODEL", "lite")
+    transcript, _ = await voice_service.transcribe_audio(b"sample", "audio/wav", "en")
+    assert transcript == "Petrol automatic"
+    assert [call.kwargs["model"] for call in generate.await_args_list] == ["lite", "primary"]
+
+
 def test_default_gemini_models_are_active_text_models():
     fresh = Settings(_env_file=None)
     assert fresh.GEMINI_MODEL == "gemini-3.8-flash"

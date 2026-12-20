@@ -231,6 +231,7 @@ class VoiceService:
         contents: Any,
         config: Any = None,
         timeout: float = 12.0,
+        transcription: bool = False,
     ) -> Any:
         """
         Calls Gemini text/research models strictly for text, web search, and tool reasoning.
@@ -240,6 +241,9 @@ class VoiceService:
         """
         primary = (settings.GEMINI_MODEL or "gemini-3.8-flash").strip()
         fallback = (settings.GEMINI_FALLBACK_MODEL or "gemini-3.5-flash-lite").strip()
+        # Short speech clips should not queue behind the reasoning model.
+        if transcription and fallback:
+            primary, fallback = fallback, primary
 
         def _invoke(model_name: str):
             kwargs: Dict[str, Any] = {"model": model_name, "contents": contents}
@@ -258,7 +262,7 @@ class VoiceService:
             if not (is_429 or is_transient):
                 raise
 
-            if is_429:
+            if is_429 and not transcription:
                 logger.warning("gemini.rate_limited model=%s action=retry_backoff kind=%s", primary, type(exc).__name__)
                 await asyncio.sleep(0.35)
                 try:
@@ -311,7 +315,8 @@ class VoiceService:
                 temperature=0.0,
                 max_output_tokens=256,
             ),
-            timeout=15,
+            timeout=6,
+            transcription=True,
         )
         latency = round((time.time() - start_time) * 1000, 2)
         raw = (response.text or "").strip() if response else ""
