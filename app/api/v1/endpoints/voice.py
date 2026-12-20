@@ -1,4 +1,5 @@
 import json
+import time
 from uuid import UUID
 from pydantic import ValidationError
 from app.core.config import settings
@@ -26,7 +27,7 @@ from app.schemas.voice import (
     ElevenLabsTTSResponse,
     ElevenLabsSessionResponse
 )
-from app.services.voice_service import voice_service
+from app.services.voice_service import is_likely_self_echo, voice_service
 from app.services.elevenlabs_service import elevenlabs_service, SpeechError
 from app.core.logging import logger
 
@@ -405,6 +406,15 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 
     try:
         session.is_interrupted = False
+        is_voice_source = options.get("source") == "voice" or options.get("type") == "audio_chunk"
+        if is_voice_source and session.last_agent_at > 0:
+            elapsed = time.monotonic() - session.last_agent_at
+            if is_likely_self_echo(user_text, session.last_agent_texts, elapsed):
+                logger.info("ws.echo_suppressed session=%s elapsed_s=%.2f", session.session_id, elapsed)
+                await send({"type": "echo_suppressed"})
+                session.state = "listening"
+                await send({"type": "state_change", "state": "listening"})
+                return
         session.state = "processing"
         await send({"type": "state_change", "state": "processing"})
         await send({"type": "user_transcript", "text": user_text})
@@ -434,6 +444,10 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         if memory:
             await send({"type": "memory_updated", "memory": memory})
 
+        session.last_agent_texts.append(response_text)
+        if len(session.last_agent_texts) > 3:
+            session.last_agent_texts = session.last_agent_texts[-3:]
+        session.last_agent_at = time.monotonic()
         session.state = "speaking"
         await send({"type": "state_change", "state": "speaking"})
         await send({"type": "agent_transcript", "text": response_text})
