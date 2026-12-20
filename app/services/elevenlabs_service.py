@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.logging import logger
+from app.services.tts_formatter import format_for_tts
 
 
 def split_text_for_tts(text: str, max_chars: int = 320) -> List[str]:
@@ -173,6 +174,9 @@ class ElevenLabsService:
 
     async def stream_audio(self, text, *, pcm=False, realtime=True):
         self._validate()
+        spoken_text = format_for_tts(text)
+        if not spoken_text:
+            raise SpeechError("empty_text", "No speakable text provided.")
         output = "pcm_24000" if pcm else "mp3_44100_128"
         use_ws = realtime and self.default_model_id != "eleven_v3"
         transport = self._socket_audio if use_ws else self._http_audio
@@ -182,7 +186,7 @@ class ElevenLabsService:
         try:
             if settings.ELEVENLABS_VOICE_NAME:
                 await self.verify_identity()
-            async for chunk in transport(text, output):
+            async for chunk in transport(spoken_text, output):
                 if first is None:
                     first = round((time.perf_counter() - start) * 1000, 1)
                 yield chunk
