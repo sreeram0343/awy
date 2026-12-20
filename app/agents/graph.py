@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.checkpointer import sql_checkpoint_store
-from app.agents import discovery
+from app.agents import advisor, discovery
 from app.agents.state import AWYGraphState
 from app.core.logging import logger
 from app.models.agent_ops import AgentRun
@@ -20,8 +20,6 @@ from app.services.voice_service import voice_service
 from app.services.web_search_service import web_search_service
 from app.services.memory_service import memory_service
 from app.services.ownership_service import ownership_service
-from app.services.web_search_service import web_search_service
-from app.services.web_search_service import web_search_service
 from app.tools.registry import ExecutionContext, sanitize_untrusted_text, tool_executor
 
 
@@ -109,7 +107,7 @@ class AWYOrchestrator:
                         "route_target": "verification_handoff",
                         "final_response": reply,
                     }
-                if discovery.is_direct_finance_query(text, prior):
+                if prior.get("pending") != "advisor_phase1" and discovery.is_direct_finance_query(text, prior):
                     reqs = discovery.collect(text, prior)
                     price = reqs.get("max_price") or 1200000.0
                     state_code = "KL"
@@ -157,22 +155,70 @@ class AWYOrchestrator:
                     }
                 if discovery.is_recommendation_or_comparison(text):
                     reqs = discovery.collect(text, prior)
-                    search_query = discovery.build_recommendation_search_query(text, reqs)
-                    search_resp = await web_search_service.search(search_query, max_results=4)
+                    is_comparison = bool(re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b|താരതമ്യം", text.lower()))
+
+                    # Phase 1: ask once concisely when budget + core preference are missing on a buying request
+                    if not is_comparison and not reqs.get("max_price") and not advisor.has_minimum_advisor_criteria(reqs):
+                        if re.search(r"\b(recommend|suggest|best|top|which car|should i buy|shortlist|find)\b", text.lower()) and not re.search(
+                            r"\b(nexon|punch|creta|seltos|brezza|swift|baleno|fronx|elevate|city|verna|harrier|safari|xuv|scorpio|thar|tiago|altroz|innova|carens|ertiga|fortuner)\b",
+                            text.lower(),
+                        ):
+                            reqs["pending"] = "advisor_phase1"
+                            return {
+                                "step_count": step,
+                                "current_intent": intent,
+                                "customer_requirements": reqs,
+                                "budget": None,
+                                "active_agent": "car_buying_advisor",
+                                "route_target": "verification_handoff",
+                                "final_response": advisor.phase1_questions_prompt(reqs, ml),
+                            }
+
+                    # Phase 2 & 3: mandatory web search + hard budget/transmission filter when criteria exist
+                    if not is_comparison and advisor.has_minimum_advisor_criteria(reqs):
+                        search_query = advisor.build_advisor_search_query(reqs, fallback_text=text)
+                    else:
+                        search_query = discovery.build_recommendation_search_query(text, reqs)
+
+                    search_resp = await web_search_service.search(search_query, max_results=6)
                     results_dicts = [r.model_dump() for r in search_resp.results]
                     if results_dicts:
-                        reply = await voice_service.answer_with_web_search(
-                            question=text,
-                            results=results_dicts,
-                            prior_results=state.get("retrieved_evidence") or [],
-                            ml=ml,
-                        )
+                        if not is_comparison and advisor.has_minimum_advisor_criteria(reqs):
+                            candidates = advisor.extract_vehicle_candidates(results_dicts, reqs)
+                            if candidates:
+                                primary, slightly_over, _ = advisor.filter_advisor_candidates(candidates, reqs)
+                                reply = await voice_service.answer_car_advisor_recommendations(
+                                    question=text,
+                                    primary=primary,
+                                    slightly_over=slightly_over,
+                                    search_query=search_query,
+                                    requirements=reqs,
+                                    ml=ml,
+                                )
+                            else:
+                                reply = await voice_service.answer_with_web_search(
+                                    question=text,
+                                    results=results_dicts,
+                                    prior_results=state.get("retrieved_evidence") or [],
+                                    ml=ml,
+                                )
+                        else:
+                            reply = await voice_service.answer_with_web_search(
+                                question=text,
+                                results=results_dicts,
+                                prior_results=state.get("retrieved_evidence") or [],
+                                ml=ml,
+                            )
                     else:
-                        reply = await voice_service.answer_conversational_automotive_query(
-                            question=text,
-                            requirements=reqs,
-                            ml=ml,
-                        )
+                        if not is_comparison and advisor.has_minimum_advisor_criteria(reqs):
+                            reply = advisor.format_advisor_recommendations([], [], search_query, reqs, ml=ml)
+                        else:
+                            reply = await voice_service.answer_conversational_automotive_query(
+                                question=text,
+                                requirements=reqs,
+                                ml=ml,
+                            )
+                    reqs.pop("pending", None)
                     return {
                         "step_count": step,
                         "current_intent": intent,
@@ -181,9 +227,59 @@ class AWYOrchestrator:
                         "retrieved_evidence": results_dicts if results_dicts else (state.get("retrieved_evidence") or []),
                         "web_search_results": results_dicts,
                         "web_search_error": search_resp.error,
-                        "active_agent": intent,
+                        "active_agent": "car_buying_advisor" if (not is_comparison and advisor.has_minimum_advisor_criteria(reqs)) else intent,
                         "route_target": "verification_handoff",
                         "final_response": reply,
+                    }
+                # Transition immediately from Phase 1 once budget + at least one core preference are provided
+                if prior.get("pending") == "advisor_phase1":
+                    reqs = discovery.collect(text, prior)
+                    if advisor.has_minimum_advisor_criteria(reqs):
+                        search_query = advisor.build_advisor_search_query(reqs, fallback_text=text)
+                        search_resp = await web_search_service.search(search_query, max_results=6)
+                        results_dicts = [r.model_dump() for r in search_resp.results]
+                        if results_dicts:
+                            candidates = advisor.extract_vehicle_candidates(results_dicts, reqs)
+                            if candidates:
+                                primary, slightly_over, _ = advisor.filter_advisor_candidates(candidates, reqs)
+                                reply = await voice_service.answer_car_advisor_recommendations(
+                                    question=text,
+                                    primary=primary,
+                                    slightly_over=slightly_over,
+                                    search_query=search_query,
+                                    requirements=reqs,
+                                    ml=ml,
+                                )
+                            else:
+                                reply = await voice_service.answer_with_web_search(
+                                    question=text,
+                                    results=results_dicts,
+                                    prior_results=state.get("retrieved_evidence") or [],
+                                    ml=ml,
+                                )
+                        else:
+                            reply = advisor.format_advisor_recommendations([], [], search_query, reqs, ml=ml)
+                        reqs.pop("pending", None)
+                        return {
+                            "step_count": step,
+                            "current_intent": intent,
+                            "customer_requirements": reqs,
+                            "budget": reqs.get("max_price"),
+                            "retrieved_evidence": results_dicts if results_dicts else (state.get("retrieved_evidence") or []),
+                            "web_search_results": results_dicts,
+                            "web_search_error": search_resp.error,
+                            "active_agent": "car_buying_advisor",
+                            "route_target": "verification_handoff",
+                            "final_response": reply,
+                        }
+                    return {
+                        "step_count": step,
+                        "current_intent": intent,
+                        "customer_requirements": reqs,
+                        "budget": reqs.get("max_price"),
+                        "active_agent": "car_buying_advisor",
+                        "route_target": "verification_handoff",
+                        "final_response": advisor.phase1_questions_prompt(reqs, ml),
                     }
                 reqs = discovery.collect(text, prior)
                 reply = discovery.respond(reqs, ml)
