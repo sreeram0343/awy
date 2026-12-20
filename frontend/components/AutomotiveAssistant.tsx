@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CallAudio } from "../lib/voiceAudio";
+import { isLikelySelfEcho } from "../lib/echoGuard";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
 import { LiveCallAgentPanel } from "./LiveCallAgentPanel";
@@ -169,11 +170,22 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     }
     const mic = Recognition ? new Recognition() : null;
     const player = new CallAudio();
+    let micStream: MediaStream | null = null;
     let socket: WebSocket;
     let closed = false, busy = false, micDisabled = !mic;
     let retries = 0, micRetries = 0, turn = 0;
     let reconnectTimer = 0, restartTimer = 0, pauseTimer = 0;
-    let final = "", pending = "", spoken = "";
+    let final = "", pending = "";
+    const recentSpoken: string[] = [];
+    let lastPlaybackEndedAt = 0;
+    const rememberSpoken = (text: string) => {
+      const cleaned = text.trim();
+      if (!cleaned) return;
+      recentSpoken.push(cleaned);
+      if (recentSpoken.length > 3) recentSpoken.shift();
+    };
+    const msSincePlayback = () =>
+      lastPlaybackEndedAt > 0 ? Math.max(0, performance.now() - lastPlaybackEndedAt) : Number.POSITIVE_INFINITY;
     const fail = (message: string) => {
       if (closed) return;
       handleInterruptOrStop();
@@ -186,11 +198,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       if (!busy && !player.playing) return;
       turn++;
       busy = false;
+      const wasPlaying = player.playing;
       player.stop();
+      if (wasPlaying) lastPlaybackEndedAt = performance.now();
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({type:"interrupt"}));
       setVoiceState("Listening");
     };
-    const submit = (text: string) => {
+    const submit = (text: string, source: "voice" | "typed" = "typed") => {
       if (closed || !text.trim()) return;
       clearTimeout(pauseTimer);
       final = "";
@@ -205,7 +219,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       setVoiceError(null);
       setVoiceState("Processing");
       append("user", text);
-      socket.send(JSON.stringify({ type:"text_input", turn_id: ++turn, text, language,
+      socket.send(JSON.stringify({ type:"text_input", source, turn_id: ++turn, text, language,
         format:"pcm_24000", muted:mutedRef.current, web_search: webSearchEnabled,
         customer_id:localStorage.getItem("awy_customer_id") }));
     };
@@ -226,8 +240,11 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         if (event.turn_id !== undefined && event.turn_id !== turn) return;
         if (event.type === "agent_transcript") {
           retries = 0;
-          spoken = event.text;
+          rememberSpoken(String(event.text || ""));
           append("assistant", event.text);
+        } else if (event.type === "echo_suppressed") {
+          busy = false;
+          if (!player.playing) setVoiceState("Listening");
         } else if (event.type === "tool_executed" && event.tool) {
           setLastTool(event.tool as ExecutedToolSummary);
         } else if (event.type === "memory_updated" && event.memory) {
@@ -248,7 +265,10 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           }
           try {
             setVoiceState("Speaking");
-            player.enqueue(event.data, () => { if (!busy) setVoiceState("Listening"); });
+            player.enqueue(event.data, () => {
+              lastPlaybackEndedAt = performance.now();
+              if (!busy) setVoiceState("Listening");
+            });
           } catch (error) { fail(String(error)); }
         } else if (event.type === "audio_unavailable") {
           busy = false;
@@ -285,26 +305,28 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         if (closed) return;
         micRetries = 0;
         let interim = "";
+        let acceptedAny = false;
+        const echoOpts = {
+          isPlaying: player.playing,
+          msSincePlaybackEnded: msSincePlayback(),
+        };
         for (let i = event.resultIndex ?? 0; i < event.results.length; i++) {
           const result = event.results[i];
           const text = result[0].transcript.trim();
-          if (
-            !text ||
-            (player.playing &&
-              text.length > 12 &&
-              spoken.toLowerCase().includes(text.toLowerCase()))
-          ) {
+          if (!text || isLikelySelfEcho(text, recentSpoken, echoOpts)) {
             continue;
           }
+          acceptedAny = true;
           interrupt();
           if (result.isFinal) final = (final + " " + text).trim();
           else interim += text;
         }
+        if (!acceptedAny) return;
         setInterimTranscript((final + " " + interim).trim());
         clearTimeout(pauseTimer);
         if (final) {
           const delay = interim ? 1500 : /(?:\d|\b(?:and|or|about|around|under|of))$/i.test(final) ? 650 : 350;
-          pauseTimer = window.setTimeout(() => submit(final), delay);
+          pauseTimer = window.setTimeout(() => submit(final, "voice"), delay);
         }
       };
       mic.onerror = ({error}) => {
@@ -329,17 +351,51 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         try { mic.start(); } catch (error) { fail(String(error)); }
       }
     };
+    const enableEchoCancellation = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) return;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          },
+        });
+        if (closed) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        micStream = stream;
+      } catch (err) {
+        if (closed) return;
+        const name = err instanceof DOMException ? err.name : "";
+        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+          micDisabled = true;
+          setVoiceError("Microphone permission denied. Allow mic access or type below while AWY speaks live.");
+        }
+      }
+    };
     call.current = {
       submit,
       interrupt,
       getLevel: () => player.getLevel(),
-      silence: () => { player.stop(); if (!busy) setVoiceState("Listening"); },
+      silence: () => {
+        const wasPlaying = player.playing;
+        player.stop();
+        if (wasPlaying) lastPlaybackEndedAt = performance.now();
+        final = "";
+        clearTimeout(pauseTimer);
+        setInterimTranscript("");
+        if (!busy) setVoiceState("Listening");
+      },
       close: () => {
         closed = true;
         clearTimeout(reconnectTimer);
         clearTimeout(restartTimer);
         clearTimeout(pauseTimer);
         mic?.abort();
+        micStream?.getTracks().forEach((track) => track.stop());
+        micStream = null;
         socket?.close();
         player.close();
       }
@@ -349,7 +405,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     setInCall(true);
     void player.resume().catch(error => fail(String(error)));
     connect();
-    startMic();
+    void enableEchoCancellation().then(() => startMic());
   };
 
   const sendQuery = useCallback(
