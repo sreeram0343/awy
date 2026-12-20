@@ -210,12 +210,16 @@ class VoiceService:
             prompt_parts.append(f"DETECTED INTENT: {intent}")
         prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
         system_instruction = (
-            "You are AWY (Agent With You), a friendly, knowledgeable male automotive companion for an Indian dealership. "
+            "You are AWY (Agent With You), a sharp, trustworthy male automotive advisor for Indian buyers. "
             f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
             "RULES:\n"
-            "1. Keep ALL exact numbers, prices in ₹/Lakh, EMI figures, NCAP ratings, model names, and tool facts identical to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
-            "2. Rewrite in 1 to 3 concise, natural spoken sentences optimized for text-to-speech playback (no markdown bullets, asterisks, or tables).\n"
-            "3. Never invent vehicles, prices, or policies not present in the authoritative output."
+            "1. Keep ALL numerical values, vehicle names, trim details, EMI figures, safety ratings, and tool facts faithful to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
+            "2. SPOKEN-TEXT FORMATTING (for text-to-speech): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
+            "Write Indian currency in natural spoken form: '5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'. "
+            "Write '18 kilometers per liter' instead of '18 kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, "
+            "and avoid slashes, markdown bullets, asterisks, headers, or tables.\n"
+            "3. Rewrite in 1 to 3 concise, conversational spoken sentences that connect facts to what the user wants.\n"
+            "4. Never invent vehicles, prices, or policies not present in the authoritative output."
         )
 
         try:
@@ -281,11 +285,13 @@ class VoiceService:
                         contents=prompt,
                         config=genai_types.GenerateContentConfig(
                             system_instruction=(
-                                "You are AWY, a warm, knowledgeable human automotive advisor for Indian buyers. "
-                                "Answer the user's exact question clearly in 2 to 4 natural spoken sentences, "
-                                "highlighting practical trade-offs (safety, space, fuel economy, maintenance, budget fit). "
-                                "Do not invent exact showroom prices or dealership stock; keep advice grounded and helpful. "
-                                "End with one brief clarifying question. Respond in "
+                                "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
+                                "Answer the user's exact question in 2 to 3 natural, concise spoken sentences optimized for voice. "
+                                "Connect practical trade-offs (safety, space, fuel economy, maintenance, budget fit) directly to the buyer's needs. "
+                                "Do not invent exact showroom prices, specs, or dealership stock; keep advice grounded. "
+                                "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000, 'kmpl', 'AMT'/'AT', slashes, or markdown bullets; "
+                                "use natural spoken phrasing like '8.5 lakh rupees', '18 kilometers per liter', and 'automatic'. "
+                                "Close with one brief, buying-forward clarifying question. Respond in "
                                 + ("Malayalam." if ml else "English.")
                             ),
                             temperature=0.3,
@@ -379,12 +385,15 @@ class VoiceService:
                         contents=prompt,
                         config=genai_types.GenerateContentConfig(
                             system_instruction=(
-                                "You are AWY, a helpful AI assistant. Answer the user's question clearly and "
-                                "conversationally using the retrieved web search results. "
+                                "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
+                                "Answer conversationally in concise spoken sentences using ONLY the retrieved web search results "
+                                "(never fabricate prices or specs from memory). "
                                 "Include inline source citations like [1], [2] corresponding to the numbered sources. "
-                                "Explicitly distinguish between facts retrieved from the web results and any general "
-                                "knowledge you add. If the web results do not fully answer the question, say so honestly. "
-                                "Respond in " + ("Malayalam." if ml else "English.")
+                                "Explicitly distinguish facts from the web results from general guidance; if results are incomplete, say so honestly. "
+                                "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000 or 1200000, 'kmpl', 'AMT'/'AT', slashes, "
+                                "or robotic bullet/header dumps. Write natural spoken forms like '5 lakh rupees', '8.5 lakh rupees', "
+                                "'12 thousand rupees', '18 kilometers per liter', and 'automatic'. "
+                                "End with one concise buying-forward next-step question. Respond in " + ("Malayalam." if ml else "English.")
                             ),
                         ),
                     ),
@@ -471,17 +480,23 @@ class VoiceService:
                     contents=prompt,
                     config=genai_types.GenerateContentConfig(
                         system_instruction=(
-                            "You are a pragmatic Car Buying Advisor for AWY. "
-                            "Present 2 to 3 top verified options from FILTERED VERIFIED CANDIDATES ONLY. "
-                            "NEVER add cars or prices from memory. Keep every price, basis (ex-showroom/on-road), "
-                            "source citation, and EMI estimate accurate to the baseline draft. "
-                            "Format each car with: Make/Model/Exact Trim, Price & Source, "
-                            "Why it fits (2 concise bullets), and One trade-off. "
-                            "Keep any over-budget model strictly in a separate 'Slightly Over Budget' note. "
+                            "You are a sharp, trustworthy Car Buying Advisor for AWY operating on a strict 3-phase workflow:\n"
+                            "- Phase 1 (Quick Qualification): Max 1-2 turns to collect budget, payment method (cash vs. loan/EMI), and core preference; once budget plus at least one core preference are known, move immediately to Phase 2.\n"
+                            "- Phase 2 (Mandatory Web Research & Hard Filtering): You may ONLY recommend vehicles from FILTERED VERIFIED CANDIDATES below. NEVER invent cars, trims, specs, or prices from memory. Ensure exact trim and transmission match the buyer's request.\n"
+                            "- Phase 3 (Consultative Sales Persuasion & Zero-Match Fallback): Instead of reading a dry spec sheet, pitch 1 top pick (and optionally 1 strong runner-up). "
+                            "Connect every feature directly to the buyer's stated need (personal benefit), cite one standout real-world strength/proof from the retrieved results (safety, resale, fuel economy, or low maintenance), "
+                            "address the single biggest trade-off candidly upfront and explain why it is still the right call for their use case, "
+                            "and close with one concise buying-forward question (e.g., whether to calculate monthly EMI for this trim or compare it side-by-side with the runner-up). "
+                            "Keep any over-budget model strictly labeled as 'Slightly Over Budget' as a brief separate note.\n"
+                            "SPOKEN-TEXT FORMATTING RULE (critical for TTS): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
+                            "Write Indian currency in natural spoken form ('5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'). "
+                            "Write 'kilometers per liter' instead of 'kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, and avoid slashes, markdown headers, or long bullet dumps. "
+                            "Keep the entire reply concise, warm, natural, and voice-friendly (3 to 5 crisp sentences). "
+                            "Preserve every price figure, price basis (ex-showroom or on-road), EMI assumption, and source citation faithfully to the baseline data. "
                             "Respond in " + ("Malayalam." if ml else "English.")
                         ),
-                        temperature=0.2,
-                        max_output_tokens=650,
+                        temperature=0.25,
+                        max_output_tokens=500,
                     ),
                 ),
                 timeout=12,
