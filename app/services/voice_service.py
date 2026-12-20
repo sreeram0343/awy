@@ -8,6 +8,60 @@ from fastapi import WebSocket
 from app.core.config import settings
 from app.core.logging import logger
 from app.services.elevenlabs_service import elevenlabs_service
+from app.services.tts_formatter import format_for_tts
+
+_ECHO_STOP_WORDS = {"a", "an", "the", "is", "are", "to", "of", "in", "on", "for", "and", "or"}
+
+
+def _echo_tokens(text: str) -> List[str]:
+    import re as _re
+    cleaned = _re.sub(r"[^\w\s\u0d00-\u0d7f]+", " ", text.lower())
+    return [tok for tok in cleaned.split() if tok]
+
+
+def is_likely_self_echo(
+    heard_text: str,
+    recent_agent_texts: List[str],
+    seconds_since_agent: float,
+    window_seconds: float = 15.0,
+) -> bool:
+    """Server-side guard to suppress voice-originated transcripts that echo AWY's own TTS."""
+    if not recent_agent_texts or seconds_since_agent < 0 or seconds_since_agent > window_seconds:
+        return False
+    heard_norm = " ".join(_echo_tokens(format_for_tts(heard_text)))
+    if not heard_norm:
+        return True
+    heard_tokens = heard_norm.split()
+    content_heard = [t for t in heard_tokens if t not in _ECHO_STOP_WORDS] or heard_tokens
+
+    def _hit_ratio(tokens: List[str], spoken_set: set[str]) -> float:
+        if not tokens or not spoken_set:
+            return 0.0
+        hits = 0
+        for tok in tokens:
+            if tok in spoken_set:
+                hits += 1
+            elif len(tok) >= 4 and any(
+                len(cand) >= 4 and (cand.startswith(tok[:4]) or tok.startswith(cand[:4]))
+                for cand in spoken_set
+            ):
+                hits += 1
+        return hits / len(tokens)
+
+    for raw_agent in recent_agent_texts:
+        candidates = (raw_agent, format_for_tts(raw_agent))
+        for cand in candidates:
+            spoken_norm = " ".join(_echo_tokens(cand))
+            if not spoken_norm:
+                continue
+            if len(heard_norm) >= 8 and heard_norm in spoken_norm:
+                return True
+            spoken_set = set(spoken_norm.split())
+            if len(heard_tokens) >= 3 and _hit_ratio(heard_tokens, spoken_set) >= 0.72:
+                return True
+            if len(content_heard) >= 3 and _hit_ratio(content_heard, spoken_set) >= 0.75:
+                return True
+    return False
 
 try:
     from google import genai
@@ -29,6 +83,8 @@ class VoiceSession:
         self.last_active = datetime.now(timezone.utc)
         self.websocket: Optional[WebSocket] = None
         self.is_interrupted = False
+        self.last_agent_texts: List[str] = []
+        self.last_agent_at: float = 0.0
         self.memory: Dict[str, Any] = {
             "customer_name": None,
             "user_intent": "General AI Consultation",
