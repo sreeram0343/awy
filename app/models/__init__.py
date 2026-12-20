@@ -24,6 +24,11 @@ from app.models.ownership import (
     ServiceAppointment,
     CustomerComplaint,
 )
+from app.models.self_improvement import (
+    InteractionTrace,
+    ReflectiveLesson,
+    PromptVersion,
+)
 
 __all__ = [
     "Base",
@@ -49,4 +54,7 @@ __all__ = [
     "OwnedVehicle",
     "ServiceAppointment",
     "CustomerComplaint",
+    "InteractionTrace",
+    "ReflectiveLesson",
+    "PromptVersion",
 ]
