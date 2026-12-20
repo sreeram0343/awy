@@ -9,7 +9,7 @@ See `.env.example`:
 - `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`
 - `SECRET_KEY` (required in production; replace development default)
 - `NEXT_PUBLIC_API_URL` (frontend build/runtime backend origin)
-- Optional AI/Voice providers: `GEMINI_API_KEY`, `GEMINI_MODEL`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_MODEL_ID`
+- Optional AI/Voice providers: `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_FALLBACK_MODEL`, `ELEVENLABS_API_KEY`, `ELEVENLABS_VOICE_ID`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_MODEL_ID`
 
 ## Database Migrations & Rollback
 ```bash
