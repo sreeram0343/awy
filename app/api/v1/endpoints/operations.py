@@ -31,6 +31,7 @@ from app.services.self_improvement import (
     optimizePromptFromLogs,
     rollback_prompt_version,
 )
+from app.services.advocacy_reflection import ucb_skill_library
 
 router = APIRouter()
 
@@ -731,3 +732,26 @@ async def rollback_prompt_version_endpoint(
             "status": reverted.status,
         }
     )
+
+
+class SkillOutcomeRequest(BaseModel):
+    won: bool
+
+
+@router.get("/self-improvement/skills", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def list_ucb_skills(staff: StaffCredential = Depends(require_staff)):
+    """Returns current UCB1 customer-advocacy skill pull counts and win rates."""
+    return APIEnvelope[List[Dict[str, Any]]](data=ucb_skill_library.snapshot())
+
+
+@router.post("/self-improvement/skills/{skill_id}/outcome", response_model=APIEnvelope[Dict[str, Any]])
+async def record_ucb_skill_outcome(
+    skill_id: str,
+    body: SkillOutcomeRequest,
+    staff: StaffCredential = Depends(require_manager),
+):
+    """Updates UCB win counts for the given customer-advocacy skill strategy."""
+    updated = ucb_skill_library.record_outcome(skill_id, won=body.won)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Skill not found")
+    return APIEnvelope[Dict[str, Any]](data=updated)
