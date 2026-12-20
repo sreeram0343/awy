@@ -29,6 +29,7 @@ from app.schemas.voice import (
 )
 from app.services.voice_service import is_likely_self_echo, voice_service
 from app.services.elevenlabs_service import elevenlabs_service, SpeechError
+from app.services.self_improvement import schedule_trace_and_eval
 from app.core.logging import logger
 
 router = APIRouter()
@@ -172,6 +173,7 @@ async def text_query_fallback(
     Unified automotive text/voice turn endpoint with LangGraph orchestration,
     customer preferences, and configured TTS synthesis.
     """
+    t0 = time.perf_counter()
     response_text, tool_trace, memory = await _run_automotive_turn(
         text=payload.text,
         language=payload.language,
@@ -180,6 +182,25 @@ async def text_query_fallback(
         customer_id=payload.customer_id,
         consent_given=payload.consent_given,
         web_search=getattr(payload, "web_search", False),
+    )
+    turn_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    mem_dict = memory if isinstance(memory, dict) else {}
+    reqs_dict = mem_dict.get("customer_requirements") if isinstance(mem_dict.get("customer_requirements"), dict) else {}
+    schedule_trace_and_eval(
+        dealership_id="apex-kerala-01",
+        session_id=payload.session_id,
+        source="text",
+        language=payload.language,
+        user_input=payload.text,
+        assistant_text=response_text,
+        tool_calls=[tool_trace] if tool_trace else [],
+        used_web_search=bool(
+            mem_dict.get("web_search_results")
+            or (tool_trace and "search" in str(tool_trace.get("tool_name", "")).lower())
+        ),
+        budget_max_inr=reqs_dict.get("max_price"),
+        latency_ms=turn_latency_ms,
+        interrupt_events=[],
     )
 
     # Synthesize speech audio via configured TTS provider (or return honest provider status when unavailable)
@@ -314,6 +335,7 @@ async def run_voice_agent_tool(
     Bridge endpoint enabling @elevenlabs/client clientTools to invoke AWY's
     SQL-backed LangGraph customer advocacy, EMI, ownership, and complaint logic.
     """
+    t0 = time.perf_counter()
     response_text, tool_trace, memory = await _run_automotive_turn(
         text=payload.text,
         language=payload.language,
@@ -322,6 +344,25 @@ async def run_voice_agent_tool(
         customer_id=payload.customer_id,
         consent_given=payload.consent_given,
         web_search=getattr(payload, "web_search", False),
+    )
+    turn_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    mem_dict = memory if isinstance(memory, dict) else {}
+    reqs_dict = mem_dict.get("customer_requirements") if isinstance(mem_dict.get("customer_requirements"), dict) else {}
+    schedule_trace_and_eval(
+        dealership_id="apex-kerala-01",
+        session_id=payload.session_id,
+        source="text",
+        language=payload.language,
+        user_input=payload.text,
+        assistant_text=response_text,
+        tool_calls=[tool_trace] if tool_trace else [],
+        used_web_search=bool(
+            mem_dict.get("web_search_results")
+            or (tool_trace and "search" in str(tool_trace.get("tool_name", "")).lower())
+        ),
+        budget_max_inr=reqs_dict.get("max_price"),
+        latency_ms=turn_latency_ms,
+        interrupt_events=[],
     )
     return APIEnvelope[Dict[str, Any]](
         data={
@@ -411,6 +452,17 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
             elapsed = time.monotonic() - session.last_agent_at
             if is_likely_self_echo(user_text, session.last_agent_texts, elapsed):
                 logger.info("ws.echo_suppressed session=%s elapsed_s=%.2f", session.session_id, elapsed)
+                schedule_trace_and_eval(
+                    dealership_id=session.dealership_id,
+                    session_id=session.session_id,
+                    source="voice",
+                    language=lang,
+                    user_input=user_text,
+                    assistant_text="",
+                    latency_ms=0.0,
+                    interrupt_events=["echo_suppressed"],
+                    previous_assistant_texts=list(session.last_agent_texts),
+                )
                 await send({"type": "echo_suppressed"})
                 session.state = "listening"
                 await send({"type": "state_change", "state": "listening"})
@@ -425,6 +477,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         elif any(w in t_low for w in ["test drive", "book", "appointment"]):
             await send({"type": "state_change", "state": "awaiting_confirmation"})
 
+        t0 = time.perf_counter()
         async with AsyncSessionLocal() as ws_db:
             response_text, tool_trace, memory = await _run_automotive_turn(
                 user_text,
@@ -434,6 +487,27 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
                 customer_id=options.get("customer_id"),
                 web_search=bool(options.get("web_search", False)),
             )
+        ws_latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+        prior_texts = list(session.last_agent_texts)
+        mem_dict = memory if isinstance(memory, dict) else {}
+        reqs_dict = mem_dict.get("customer_requirements") if isinstance(mem_dict.get("customer_requirements"), dict) else {}
+        schedule_trace_and_eval(
+            dealership_id=session.dealership_id,
+            session_id=session.session_id,
+            source="voice" if is_voice_source else "text",
+            language=lang,
+            user_input=user_text,
+            assistant_text=response_text,
+            tool_calls=[tool_trace] if tool_trace else [],
+            used_web_search=bool(
+                mem_dict.get("web_search_results")
+                or (tool_trace and "search" in str(tool_trace.get("tool_name", "")).lower())
+            ),
+            budget_max_inr=reqs_dict.get("max_price"),
+            latency_ms=ws_latency_ms,
+            interrupt_events=["interrupted"] if session.is_interrupted else [],
+            previous_assistant_texts=prior_texts,
+        )
 
         if session.is_interrupted:
             return
