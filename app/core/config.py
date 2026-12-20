@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     # AI and Voice Configuration
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.8-flash"
+    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
     DEFAULT_LANGUAGE: str = "en"
     VOICE_SAMPLE_RATE: int = 16000
 
@@ -85,6 +86,7 @@ class Settings(BaseSettings):
                 "gemini_llm": {
                     "provider": self.LLM_PROVIDER,
                     "model": self.GEMINI_MODEL,
+                    "fallback_model": self.GEMINI_FALLBACK_MODEL,
                     "configured": has_gemini,
                     "required": False,
                     "missing_vars": [] if has_gemini else ["GEMINI_API_KEY"],
