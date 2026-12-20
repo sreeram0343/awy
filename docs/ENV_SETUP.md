@@ -21,7 +21,8 @@ Never commit `.env` files, API keys, or bearer tokens to Git. Use `awy/.env.exam
 | --- | --- | --- | --- |
 | `LLM_PROVIDER` | Optional (`gemini`) | Selects configured generative LLM adapter | Deterministic grounded automotive synthesis (`_local_agent_reasoning` + LangGraph tools) |
 | `GEMINI_API_KEY` | Optional | Google Gemini API key for natural response phrasing | Local preference discovery and deterministic finance |
-| `GEMINI_MODEL` | Optional | Default `gemini-2.5-flash` | — |
+| `GEMINI_MODEL` | Optional | Default `gemini-3.8-flash` (text & web research only) | — |
+| `GEMINI_FALLBACK_MODEL` | Optional | Default `gemini-3.5-flash-lite` (fallback on HTTP `429 RESOURCE_EXHAUSTED`) | — |
 | `TTS_PROVIDER` | Defaults to `elevenlabs` | Only accepted speech provider | ElevenLabs |
 | `ELEVENLABS_API_KEY` | For speech | Server-side key with TTS access | Text and explicit error |
 | `ELEVENLABS_VOICE_ID` | For speech | Custom voice accessible to this key | No default voice |
