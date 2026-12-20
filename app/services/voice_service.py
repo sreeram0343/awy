@@ -102,6 +102,8 @@ class VoiceService:
     def __init__(self):
         self.sessions: Dict[str, VoiceSession] = {}
         self.gemini_client = None
+        self._learned_guardrails_block: str = ""
+        self._active_prompt_override: Optional[str] = None
         self.feedback_records: List[Dict[str, Any]] = [
             {
                 "id": "fb-1",
@@ -125,6 +127,21 @@ class VoiceService:
             }
         ]
         self._init_gemini()
+
+    def set_learned_guardrails_block(self, block: str) -> None:
+        self._learned_guardrails_block = (block or "").strip()
+
+    def get_learned_guardrails_block(self) -> str:
+        return self._learned_guardrails_block
+
+    def set_active_prompt_override(self, prompt: Optional[str]) -> None:
+        self._active_prompt_override = prompt.strip() if prompt and prompt.strip() else None
+
+    def _with_guardrails(self, instruction: str) -> str:
+        block = self._learned_guardrails_block
+        if not block:
+            return instruction
+        return f"{instruction}\n\n{block}"
 
     def _init_gemini(self):
         if GENAI_AVAILABLE and settings.GEMINI_API_KEY:
@@ -338,7 +355,7 @@ class VoiceService:
         if intent:
             prompt_parts.append(f"DETECTED INTENT: {intent}")
         prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
-        system_instruction = (
+        system_instruction = self._with_guardrails(
             "You are AWY (Agent With You), a sharp, trustworthy male automotive advisor for Indian buyers. "
             f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
             "RULES:\n"
@@ -408,7 +425,7 @@ class VoiceService:
                 result = await self._generate_content(
                     contents=prompt,
                     config=genai_types.GenerateContentConfig(
-                        system_instruction=(
+                        system_instruction=self._with_guardrails(
                             "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
                             "Answer the user's exact question in 2 to 3 natural, concise spoken sentences optimized for voice. "
                             "Connect practical trade-offs (safety, space, fuel economy, maintenance, budget fit) directly to the buyer's needs. "
@@ -506,7 +523,7 @@ class VoiceService:
                 result = await self._generate_content(
                     contents=prompt,
                     config=genai_types.GenerateContentConfig(
-                        system_instruction=(
+                        system_instruction=self._with_guardrails(
                             "You are AWY, a sharp, trustworthy automotive buying advisor for Indian buyers. "
                             "Answer conversationally in concise spoken sentences using ONLY the retrieved web search results "
                             "(never fabricate prices or specs from memory). "
@@ -594,25 +611,27 @@ class VoiceService:
             f"FILTERED VERIFIED CANDIDATES:\n{allowed_text}\n\n"
             f"Baseline structured draft (preserve all prices/sources verbatim):\n{deterministic}"
         )
+        base_advisor_prompt = self._active_prompt_override or (
+            "You are a sharp, trustworthy Car Buying Advisor for AWY operating on a strict 3-phase workflow:\n"
+            "- Phase 1 (Quick Qualification): Max 1-2 turns to collect budget, payment method (cash vs. loan/EMI), and core preference; once budget plus at least one core preference are known, move immediately to Phase 2.\n"
+            "- Phase 2 (Mandatory Web Research & Hard Filtering): You may ONLY recommend vehicles from FILTERED VERIFIED CANDIDATES below. NEVER invent cars, trims, specs, or prices from memory. Ensure exact trim and transmission match the buyer's request.\n"
+            "- Phase 3 (Consultative Sales Persuasion & Zero-Match Fallback): Instead of reading a dry spec sheet, pitch 1 top pick (and optionally 1 strong runner-up). "
+            "Connect every feature directly to the buyer's stated need (personal benefit), cite one standout real-world strength/proof from the retrieved results (safety, resale, fuel economy, or low maintenance), "
+            "address the single biggest trade-off candidly upfront and explain why it is still the right call for their use case, "
+            "and close with one concise buying-forward question (e.g., whether to calculate monthly EMI for this trim or compare it side-by-side with the runner-up). "
+            "Keep any over-budget model strictly labeled as 'Slightly Over Budget' as a brief separate note.\n"
+            "SPOKEN-TEXT FORMATTING RULE (critical for TTS): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
+            "Write Indian currency in natural spoken form ('5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'). "
+            "Write 'kilometers per liter' instead of 'kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, and avoid slashes, markdown headers, or long bullet dumps. "
+            "Keep the entire reply concise, warm, natural, and voice-friendly (3 to 5 crisp sentences). "
+            "Preserve every price figure, price basis (ex-showroom or on-road), EMI assumption, and source citation faithfully to the baseline data."
+        )
         try:
             result = await self._generate_content(
                 contents=prompt,
                 config=genai_types.GenerateContentConfig(
-                    system_instruction=(
-                        "You are a sharp, trustworthy Car Buying Advisor for AWY operating on a strict 3-phase workflow:\n"
-                        "- Phase 1 (Quick Qualification): Max 1-2 turns to collect budget, payment method (cash vs. loan/EMI), and core preference; once budget plus at least one core preference are known, move immediately to Phase 2.\n"
-                        "- Phase 2 (Mandatory Web Research & Hard Filtering): You may ONLY recommend vehicles from FILTERED VERIFIED CANDIDATES below. NEVER invent cars, trims, specs, or prices from memory. Ensure exact trim and transmission match the buyer's request.\n"
-                        "- Phase 3 (Consultative Sales Persuasion & Zero-Match Fallback): Instead of reading a dry spec sheet, pitch 1 top pick (and optionally 1 strong runner-up). "
-                        "Connect every feature directly to the buyer's stated need (personal benefit), cite one standout real-world strength/proof from the retrieved results (safety, resale, fuel economy, or low maintenance), "
-                        "address the single biggest trade-off candidly upfront and explain why it is still the right call for their use case, "
-                        "and close with one concise buying-forward question (e.g., whether to calculate monthly EMI for this trim or compare it side-by-side with the runner-up). "
-                        "Keep any over-budget model strictly labeled as 'Slightly Over Budget' as a brief separate note.\n"
-                        "SPOKEN-TEXT FORMATTING RULE (critical for TTS): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
-                        "Write Indian currency in natural spoken form ('5 lakh rupees', '8.5 lakh rupees', '12 thousand rupees', '1.25 crore rupees'). "
-                        "Write 'kilometers per liter' instead of 'kmpl', 'automatic' instead of 'AMT'/'AT'/'CVT'/'DCT' unless explaining the acronym, and avoid slashes, markdown headers, or long bullet dumps. "
-                        "Keep the entire reply concise, warm, natural, and voice-friendly (3 to 5 crisp sentences). "
-                        "Preserve every price figure, price basis (ex-showroom or on-road), EMI assumption, and source citation faithfully to the baseline data. "
-                        "Respond in " + ("Malayalam." if ml else "English.")
+                    system_instruction=self._with_guardrails(
+                        base_advisor_prompt + " Respond in " + ("Malayalam." if ml else "English.")
                     ),
                     temperature=0.25,
                     max_output_tokens=500,
