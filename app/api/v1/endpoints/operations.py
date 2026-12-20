@@ -22,9 +22,15 @@ from app.models.customer import Customer
 from app.models.lead import Lead
 from app.models.operations import Appointment, FollowUpTask
 from app.models.ownership import CustomerComplaint, OwnedVehicle, ServiceAppointment
+from app.models.self_improvement import InteractionTrace, PromptVersion, ReflectiveLesson
 from app.models.staff import StaffCredential
 from app.schemas.health import APIEnvelope
 from app.schemas.voice import FeedbackCreate
+from app.services.self_improvement import (
+    evaluateInteraction,
+    optimizePromptFromLogs,
+    rollback_prompt_version,
+)
 
 router = APIRouter()
 
@@ -562,5 +568,166 @@ async def review_improvement_proposal(
             "id": str(prop.id),
             "status": prop.status,
             "reviewed_by": prop.reviewed_by,
+        }
+    )
+
+
+class OptimizePromptRequest(BaseModel):
+    failure_tag: Optional[str] = None
+    min_occurrences: int = Field(default=3, ge=1, le=50)
+    proposed_patch: Optional[str] = None
+
+
+@router.get("/self-improvement/traces", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def list_interaction_traces(
+    limit: int = Query(30, ge=1, le=100),
+    staff: StaffCredential = Depends(require_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(InteractionTrace)
+            .where(InteractionTrace.dealership_id == staff.dealership_id)
+            .order_by(InteractionTrace.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    return APIEnvelope[List[Dict[str, Any]]](
+        data=[
+            {
+                "id": str(r.id),
+                "session_id": r.session_id,
+                "source": r.source,
+                "language": r.language,
+                "used_web_search": r.used_web_search,
+                "budget_max_inr": r.budget_max_inr,
+                "latency_ms": r.latency_ms,
+                "interrupt_events": r.interrupt_events_json,
+                "scores": r.scores_json,
+                "failure_tags": r.failure_tags_json,
+                "evaluated_at": r.evaluated_at.isoformat() if r.evaluated_at else None,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+    )
+
+
+@router.get("/self-improvement/lessons", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def list_reflective_lessons(
+    staff: StaffCredential = Depends(require_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(ReflectiveLesson)
+            .where(ReflectiveLesson.dealership_id == staff.dealership_id)
+            .order_by(ReflectiveLesson.occurrence_count.desc(), ReflectiveLesson.updated_at.desc())
+        )
+    ).scalars().all()
+    return APIEnvelope[List[Dict[str, Any]]](
+        data=[
+            {
+                "id": str(l.id),
+                "category": l.category,
+                "failure_tag": l.failure_tag,
+                "lesson_text": l.lesson_text,
+                "occurrence_count": l.occurrence_count,
+                "active": l.active,
+                "updated_at": l.updated_at.isoformat(),
+            }
+            for l in rows
+        ]
+    )
+
+
+@router.get("/self-improvement/prompts", response_model=APIEnvelope[List[Dict[str, Any]]])
+async def list_prompt_versions(
+    staff: StaffCredential = Depends(require_staff),
+    db: AsyncSession = Depends(get_db),
+):
+    rows = (
+        await db.execute(
+            select(PromptVersion)
+            .where(PromptVersion.dealership_id == staff.dealership_id)
+            .order_by(PromptVersion.created_at.desc())
+        )
+    ).scalars().all()
+    return APIEnvelope[List[Dict[str, Any]]](
+        data=[
+            {
+                "id": str(p.id),
+                "version_tag": p.version_tag,
+                "status": p.status,
+                "is_rollback_pointer": p.is_rollback_pointer,
+                "failure_tag": p.failure_tag,
+                "rationale": p.rationale,
+                "before_score": p.before_score,
+                "after_score": p.after_score,
+                "sanity_results": p.sanity_results_json,
+                "created_at": p.created_at.isoformat(),
+                "promoted_at": p.promoted_at.isoformat() if p.promoted_at else None,
+            }
+            for p in rows
+        ]
+    )
+
+
+@router.post("/self-improvement/evaluate/{trace_id}", response_model=APIEnvelope[Dict[str, Any]])
+async def reevaluate_interaction_trace(
+    trace_id: str,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        tid = uuid.UUID(trace_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Trace not found") from exc
+    trace = await db.scalar(
+        select(InteractionTrace).where(
+            InteractionTrace.id == tid,
+            InteractionTrace.dealership_id == staff.dealership_id,
+        )
+    )
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    result = await evaluateInteraction(db, trace, use_critic=True)
+    return APIEnvelope[Dict[str, Any]](data=result)
+
+
+@router.post("/self-improvement/optimize", response_model=APIEnvelope[Dict[str, Any]])
+async def trigger_prompt_optimization(
+    body: OptimizePromptRequest,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await optimizePromptFromLogs(
+        db,
+        dealership_id=staff.dealership_id,
+        failure_tag=body.failure_tag,
+        min_occurrences=body.min_occurrences,
+        proposed_patch=body.proposed_patch,
+    )
+    return APIEnvelope[Dict[str, Any]](data=result)
+
+
+@router.post("/self-improvement/prompts/{version_id}/rollback", response_model=APIEnvelope[Dict[str, Any]])
+async def rollback_prompt_version_endpoint(
+    version_id: str,
+    staff: StaffCredential = Depends(require_manager),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        vid = uuid.UUID(version_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="Prompt version not found") from exc
+    reverted = await rollback_prompt_version(db, dealership_id=staff.dealership_id, version_id=vid)
+    if reverted is None:
+        raise HTTPException(status_code=404, detail="Prompt version not found")
+    return APIEnvelope[Dict[str, Any]](
+        data={
+            "id": str(reverted.id),
+            "version_tag": reverted.version_tag,
+            "status": reverted.status,
         }
     )
