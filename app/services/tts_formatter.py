@@ -20,13 +20,13 @@ _CURRENCY_WITH_UNIT_RE = re.compile(
 
 # Currency prefix followed by a Malayalam scale unit (e.g., ₹9.40 ലക്ഷം)
 _CURRENCY_ML_UNIT_RE = re.compile(
-    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?![\d.])\s*(ലക്ഷം|കോടി|ആയിരം)",
+    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|\.\d)\s*(ലക്ഷം|കോടി|ആയിരം)",
     re.IGNORECASE,
 )
 
 # Currency prefix followed by a raw number (e.g., Rs 500000, ₹8,50,000, ₹12,000, ₹25,202.23)
 _CURRENCY_RAW_RE = re.compile(
-    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?![\d.])(?!\s*(?:crores?|lakhs?|lacs?|thousands?|rupees?|ലക്ഷം|കോടി|ആയിരം))",
+    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|\.\d)(?!\s*(?:crores?|lakhs?|lacs?|thousands?|rupees?|ലക്ഷം|കോടി|ആയിരം))",
     re.IGNORECASE,
 )
 
