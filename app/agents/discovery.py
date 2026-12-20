@@ -2,6 +2,7 @@
 import re
 from typing import Optional
 
+from app.agents.advisor import extract_city_and_price_basis
 from app.services.financial.emi_engine import EMIEngine
 
 
@@ -135,6 +136,7 @@ def collect(text: str, previous: dict) -> dict:
     if pending == "usage" and not usage and re.search(r"school|errands|shopping|short trips|road trips|rural|village|mountain|off.road", t):
         req["usage"] = "local trips"
     _finance(t, req)
+    req = extract_city_and_price_basis(text, req)
     return req
 
 
