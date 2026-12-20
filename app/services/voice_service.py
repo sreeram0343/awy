@@ -424,5 +424,73 @@ class VoiceService:
         )
         return f"{intro}\n\n" + "\n".join(bullets) + outro
 
+    async def answer_car_advisor_recommendations(
+        self,
+        question: str,
+        primary: List[Dict[str, Any]],
+        slightly_over: List[Dict[str, Any]],
+        search_query: str,
+        requirements: Dict[str, Any],
+        ml: bool = False,
+    ) -> str:
+        """Render Phase 3 advisor recommendations strictly from Phase 2 filtered web results."""
+        from app.agents.advisor import format_advisor_recommendations
+
+        deterministic = format_advisor_recommendations(
+            primary=primary,
+            slightly_over=slightly_over,
+            search_query=search_query,
+            reqs=requirements,
+            ml=ml,
+        )
+        if not primary or not self.gemini_client:
+            return deterministic
+
+        allowed_text = "\n".join(
+            f"- {c['name']} | ₹{c['price_lakhs']:.2f} lakh ({c['price_basis']}) | "
+            f"tx={c.get('transmission') or 'unspecified'} | source={c['source_name']} [{c['citation_idx']}] ({c.get('url', '')}) | "
+            f"evidence={c['evidence']}"
+            for c in (primary[:3] + slightly_over[:1])
+        )
+        budget = requirements.get("max_price")
+        budget_str = f"₹{budget:,.0f}" if budget else "unspecified"
+        prompt = (
+            f"User request: {question}\n"
+            f"Budget ceiling: {budget_str} ({requirements.get('price_basis') or 'unspecified'})\n"
+            f"Payment method: {requirements.get('payment') or 'unspecified'}\n"
+            f"Preferred transmission: {requirements.get('transmission') or 'unspecified'}\n"
+            f"Use case: {requirements.get('usage') or 'everyday driving'}\n"
+            f"Verified web search query executed: {search_query}\n\n"
+            f"FILTERED VERIFIED CANDIDATES:\n{allowed_text}\n\n"
+            f"Baseline structured draft (preserve all prices/sources verbatim):\n{deterministic}"
+        )
+        try:
+            result = await asyncio.wait_for(
+                self.gemini_client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=prompt,
+                    config=genai_types.GenerateContentConfig(
+                        system_instruction=(
+                            "You are a pragmatic Car Buying Advisor for AWY. "
+                            "Present 2 to 3 top verified options from FILTERED VERIFIED CANDIDATES ONLY. "
+                            "NEVER add cars or prices from memory. Keep every price, basis (ex-showroom/on-road), "
+                            "source citation, and EMI estimate accurate to the baseline draft. "
+                            "Format each car with: Make/Model/Exact Trim, Price & Source, "
+                            "Why it fits (2 concise bullets), and One trade-off. "
+                            "Keep any over-budget model strictly in a separate 'Slightly Over Budget' note. "
+                            "Respond in " + ("Malayalam." if ml else "English.")
+                        ),
+                        temperature=0.2,
+                        max_output_tokens=650,
+                    ),
+                ),
+                timeout=12,
+            )
+            if result.text and result.text.strip():
+                return result.text.strip()
+        except Exception as exc:
+            logger.warning("Gemini advisor formatting failed: %s", type(exc).__name__)
+        return deterministic
+
 
 voice_service = VoiceService()
