@@ -303,6 +303,7 @@ class VoiceService:
         lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
         prompt = (
             f"Transcribe the spoken human speech verbatim in {lang_hint}. "
+            "Use Indian currency spellings such as lakh and crore for spoken rupee amounts. "
             "Output ONLY the transcribed words with punctuation, no labels or commentary. "
             "If the audio contains only silence, static, or background noise with no intelligible speech, output exactly: __EMPTY__"
         )

@@ -15,6 +15,12 @@ async def test_spoken_budget_recall_preserves_plan(client):
     await ask("I want a sedan under twelve lakh rupees.")
     await ask("Petrol automatic")
     assert "1,200,000" in (await ask("What was my budget?"))["response_text"]
+    ambiguous = await ask("Change my budget to 15")
+    assert "Do you mean lakhs" in ambiguous["response_text"]
+    assert ambiguous["session_memory"]["budget"] == 1200000
+    corrected = await ask("Change my budget to 15 lock rupees.")
+    assert "1,500,000" in corrected["response_text"]
+    assert corrected["session_memory"]["budget"] == 1500000
     changed = await ask("Actually change my budget to 15 lakh")
     recalled = await ask("What's my budget again?")
     assert "1,500,000" in recalled["response_text"]

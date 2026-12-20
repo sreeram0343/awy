@@ -302,7 +302,15 @@ class AWYOrchestrator:
                         "final_response": advisor.phase1_questions_prompt(reqs, ml),
                     }
                 reqs = discovery.collect(text, prior)
-                reply = discovery.respond(reqs, ml)
+                if discovery.needs_budget_unit(text, prior):
+                    reqs = dict(prior)
+                    reply = ("ബജറ്റ് ലക്ഷത്തിലാണോ? തുക വ്യക്തമാക്കാമോ?" if ml else
+                             "Do you mean lakhs? Please repeat the budget with its currency unit.")
+                else:
+                    reply = discovery.respond(reqs, ml)
+                    if (not ml and prior.get("max_price") and reqs.get("max_price")
+                            and prior["max_price"] != reqs["max_price"]):
+                        reply = f"I've updated your budget to ₹{reqs['max_price']:,.0f}. {reply}"
                 return {
                     "step_count": step, "current_intent": intent,
                     "customer_requirements": reqs, "budget": reqs.get("max_price"),

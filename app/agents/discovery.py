@@ -34,10 +34,23 @@ def _numbers(text: str) -> str:
         return str(sum(NUMBERS[word] for word in match[0].split()))
 
     words = "|".join(NUMBERS)
-    cleaned = re.sub(r"(?<=\d),(?=\d)", "", text).replace("₹", "").replace("rupees", "")
+    # Only normalize ASR homophones in an explicit rupee amount, never "door lock".
+    cleaned = re.sub(r"(?<=\d),(?=\d)", "", text).replace("₹", "")
     cleaned = re.sub(r"\b(?:rs\.?|inr)\s*", " ", cleaned, flags=re.IGNORECASE)
-    return re.sub(rf"\b(?:{words})(?: (?:one|two|three|four|five|six|seven|eight|nine))?\b",
-                  replace, cleaned)
+    cleaned = re.sub(rf"\b(?:{words})(?: (?:one|two|three|four|five|six|seven|eight|nine))?\b",
+                     replace, cleaned)
+    cleaned = re.sub(r"(?<=\d)\s+(?:locks?|lacks?|laks?)\s+(?=rupees?\b)", " lakh ", cleaned)
+    return re.sub(r"\brupees?\b", "", cleaned)
+
+
+def needs_budget_unit(text: str, previous: dict) -> bool:
+    normalized = _numbers(text.lower()).strip()
+    if "budget" not in normalized and previous.get("pending") != "max_price":
+        return False
+    return bool(re.search(
+        r"(?:^|\bbudget\s+(?:(?:to|is|of|around|under)\s+)?)"
+        r"\d{1,3}(?:\.\d+)?\s*(?:locks?|lacks?)?\s*[?.!]*$", normalized
+    ))
 
 
 def _finance(text: str, req: dict) -> None:
@@ -95,6 +108,9 @@ def _finance(text: str, req: dict) -> None:
         elif unit or value >= 10000:
             key = "max_price"
         else:
+            continue
+        if key == "max_price" and not unit and 0 < value < 1000:
+            # Never replace a vehicle budget with a bare number missing its scale.
             continue
         if key in ("monthly_limit", "down_payment"):
             req["payment"] = "emi"
