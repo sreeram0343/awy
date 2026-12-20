@@ -30,6 +30,12 @@ from app.schemas.voice import (
 from app.services.voice_service import is_likely_self_echo, voice_service
 from app.services.elevenlabs_service import elevenlabs_service, SpeechError
 from app.services.self_improvement import schedule_trace_and_eval
+from app.services.sentence_aggregator import SentenceAggregator
+from app.services.advocacy_reflection import (
+    build_trajectory_record,
+    selfmem_state,
+    ucb_skill_library,
+)
 from app.core.logging import logger
 
 router = APIRouter()
@@ -491,6 +497,27 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         prior_texts = list(session.last_agent_texts)
         mem_dict = memory if isinstance(memory, dict) else {}
         reqs_dict = mem_dict.get("customer_requirements") if isinstance(mem_dict.get("customer_requirements"), dict) else {}
+        active_skill = ucb_skill_library.select_skill()
+        _, mem_actions = selfmem_state.update(
+            session.memory.get("customer_requirements") if isinstance(session.memory, dict) else {},
+            reqs_dict,
+            turn_count=len(session.conversation_history),
+        )
+        trajectory = build_trajectory_record(
+            stt_transcript=user_text,
+            vad_barge_in_events=["interrupted"] if session.is_interrupted else [],
+            ucb_skill_id=active_skill["skill_id"],
+            erl_heuristics_used=[voice_service.get_learned_guardrails_block()] if voice_service.get_learned_guardrails_block() else [],
+            critic_iterations=0,
+            critic_failures=[],
+            selfmem_actions=mem_actions,
+            customer_advocacy_outcome=(
+                "comparison_completed"
+                if "compare" in user_text.lower()
+                else ("handoff_ready" if "advisor" in user_text.lower() or "manager" in user_text.lower() else "resolved")
+            ),
+        )
+        tool_payload = ([tool_trace] if tool_trace else []) + [{"tool_name": "trajectory", "record": trajectory}]
         schedule_trace_and_eval(
             dealership_id=session.dealership_id,
             session_id=session.session_id,
@@ -498,7 +525,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
             language=lang,
             user_input=user_text,
             assistant_text=response_text,
-            tool_calls=[tool_trace] if tool_trace else [],
+            tool_calls=tool_payload,
             used_web_search=bool(
                 mem_dict.get("web_search_results")
                 or (tool_trace and "search" in str(tool_trace.get("tool_name", "")).lower())
@@ -529,14 +556,21 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 
         if not options.get("muted"):
             pcm = options.get("format") == "pcm_24000"
+            aggregator = SentenceAggregator(jitter_high=bool(options.get("jitter_high", False)))
+            spoken_chunks = aggregator.aggregate(response_text) or [response_text]
             try:
-                async for chunk in elevenlabs_service.stream_audio(response_text, pcm=pcm):
+                for sentence in spoken_chunks:
                     if session.is_interrupted:
+                        aggregator.purge()
                         return
-                    await send({"type": "audio_chunk", "provider": "elevenlabs",
-                                "mime_type": "audio/pcm" if pcm else "audio/mpeg",
-                                "sample_rate": 24000 if pcm else 44100,
-                                "data": base64.b64encode(chunk).decode("ascii")})
+                    async for chunk in elevenlabs_service.stream_audio(sentence, pcm=pcm):
+                        if session.is_interrupted:
+                            aggregator.purge()
+                            return
+                        await send({"type": "audio_chunk", "provider": "elevenlabs",
+                                    "mime_type": "audio/pcm" if pcm else "audio/mpeg",
+                                    "sample_rate": 24000 if pcm else 44100,
+                                    "data": base64.b64encode(chunk).decode("ascii")})
             except SpeechError as exc:
                 await send({"type": "audio_unavailable", "code": exc.code, "message": str(exc)})
         if not session.is_interrupted:
