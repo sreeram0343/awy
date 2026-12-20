@@ -369,35 +369,40 @@ def format_advisor_recommendations(
 
     top_options = primary[:3]
     sections: List[str] = []
-    for item in top_options:
+    for idx, item in enumerate(top_options):
         source_label = f"{item['source_name']} [{item['citation_idx']}]"
         if item.get("url"):
             source_label = f"[{item['source_name']}]({item['url']}) [{item['citation_idx']}]"
         price_line = f"₹{item['price_lakhs']:.2f} lakh ({item['price_basis']})"
+        rank_tag_en = "Top Pick" if idx == 0 else ("Runner-Up" if idx == 1 else "Alternative")
+        rank_tag_ml = "മികച്ച തിരഞ്ഞെടുപ്പ്" if idx == 0 else ("രണ്ടാമത്തെ ഓപ്ഷൻ" if idx == 1 else "മറ്റൊരു ഓപ്ഷൻ")
+        verified_tx = item.get("transmission") or tx_label
 
         if payment == "emi":
             emi_en, emi_ml = _emi_summary_for_price(item["price_inr"], reqs)
-            pay_bullet_en = f"Fits financing under {budget_str}: {emi_en}"
+            pay_bullet_en = f"Keeps monthly financing comfortable within your {budget_str} ceiling: {emi_en}"
             pay_bullet_ml = f"ബജറ്റിനുള്ളിലെ ലോൺ കണക്ക്: {emi_ml}"
         else:
-            pay_bullet_en = f"Fits cash/full-payment ceiling of {budget_str} (verify local RTO & insurance if listed ex-showroom)."
+            pay_bullet_en = f"Stays within your {budget_str} full-payment ceiling so you avoid stretching cash (check local RTO & insurance if listed ex-showroom)."
             pay_bullet_ml = f"{budget_str} ഫുൾ പേയ്‌മെന്റ് ബജറ്റിനുള്ളിൽ (എക്സ്-ഷോറൂം വിലയാണെങ്കിൽ RTO/ഇൻഷുറൻസ് പ്രത്യേകം ചേർക്കുക)."
 
-        tx_bullet_en = f"Verified {item.get('transmission') or tx_label} option suited for {usage}."
-        tx_bullet_ml = f"{usage} യാത്രയ്ക്ക് അനുയോജ്യമായ {item.get('transmission') or tx_label} വേരിയന്റ്."
+        tx_bullet_en = (
+            f"Since you want {verified_tx.lower()} for {usage}, this exact trim fits your daily driving without stretching past {price_line}."
+        )
+        tx_bullet_ml = f"{usage} യാത്രയ്ക്ക് {verified_tx} വേരിയന്റ് തിരയുന്നതിനാൽ, {price_line} വിലയിൽ ഇത് നല്ലൊരു ചോയ്സാണ്."
 
         tradeoff_en = (
-            "On-road cost varies by city RTO/insurance; compare this exact trim's features & warranty before booking."
+            "On-road cost varies with city RTO and insurance — still a smart pick because the core trim stays under budget; compare its exact safety and warranty kit before booking."
             if item["price_basis"] == "ex-showroom"
-            else "Entry/mid trims at this price may omit higher-end safety or cabin tech — verify exact variant features."
+            else "Entry/mid trims at this price can skip top-end cabin tech — still a practical call for getting a verified match strictly inside your budget."
         )
         tradeoff_ml = (
-            "നഗരം അനുസരിച്ച് RTO/ഇൻഷുറൻസ് ചെലവ് മാറാം; ബുക്ക് ചെയ്യുന്നതിന് മുൻപ് കൃത്യമായ വേരിയന്റ് ഫീച്ചറുകൾ പരിശോധിക്കുക."
+            "നഗരം അനുസരിച്ച് RTO/ഇൻഷുറൻസ് ചെലവ് മാറാം; എങ്കിലും ബജറ്റിനുള്ളിൽ വിശ്വസനീയമായ ഓപ്ഷനായതിനാൽ ബുക്ക് ചെയ്യുന്നതിന് മുൻപ് കൃത്യമായ വേരിയന്റ് ഫീച്ചറുകൾ ഉറപ്പാക്കാം."
         )
 
         if ml:
             sections.append(
-                f"### {item['name']}\n"
+                f"### {rank_tag_ml}: {item['name']}\n"
                 f"- **വിലയും സ്രോതസ്സും:** {price_line} — {source_label}\n"
                 f"- **അനുയോജ്യത:**\n"
                 f"  - {tx_bullet_ml}\n"
@@ -406,7 +411,7 @@ def format_advisor_recommendations(
             )
         else:
             sections.append(
-                f"### {item['name']}\n"
+                f"### {rank_tag_en}: {item['name']}\n"
                 f"- **Price & Source:** {price_line} — {source_label}\n"
                 f"- **Why it fits:**\n"
                 f"  - {tx_bullet_en}\n"
@@ -428,8 +433,20 @@ def format_advisor_recommendations(
             )
 
     header = (
-        f"ലൈവ് വെബ് തിരയൽ (`{search_query}`) അടിസ്ഥാനമാക്കിയ മികച്ച ഓപ്ഷനുകൾ:"
+        f"ലൈവ് വെബ് തിരയൽ (`{search_query}`) അടിസ്ഥാനമാക്കി നിങ്ങളുടെ ആവശ്യത്തിന് ഏറ്റവും ചേരുന്ന ഓപ്ഷൻ:"
         if ml
-        else f"Top verified options under {budget_str} (from live search: `{search_query}`):"
+        else f"Based on live search (`{search_query}`), here is my top verified pick under {budget_str}:"
     )
-    return f"{header}\n\n" + "\n\n".join(sections)
+    if ml:
+        closing = (
+            "മികച്ച ഓപ്ഷന്റെ പ്രതിമാസ EMI കണക്കാക്കണോ, അതോ രണ്ടാമത്തെ മോഡലുമായി താരതമ്യം ചെയ്യണോ?"
+            if len(top_options) > 1
+            else "ഈ വേരിയന്റിന്റെ പ്രതിമാസ EMI കണക്കാക്കണോ, അതോ ടെസ്റ്റ് ഡ്രൈവ് ക്രമീകരിക്കണോ?"
+        )
+    else:
+        closing = (
+            "Would you like me to calculate the monthly EMI for the top pick, or compare it side-by-side with the runner-up?"
+            if len(top_options) > 1
+            else "Would you like me to calculate the monthly EMI for this trim, or check test-drive availability?"
+        )
+    return f"{header}\n\n" + "\n\n".join(sections) + f"\n\n{closing}"
