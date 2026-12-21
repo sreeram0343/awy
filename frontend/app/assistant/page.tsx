@@ -139,7 +139,7 @@ function AssistantWorkspace() {
   }, []);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-slate-50 text-slate-900">
+    <div className="workspace flex h-dvh overflow-hidden bg-slate-50 text-slate-900">
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSelectTab}
@@ -155,7 +155,7 @@ function AssistantWorkspace() {
           setLanguage={setLanguage}
         />
 
-        <main className={activeTab === "assistant" ? "min-h-0 flex-1 overflow-hidden" : "flex-1 overflow-y-auto px-4 py-6 sm:px-8"}>
+        <main data-view={activeTab} className={activeTab === "assistant" ? "min-h-0 flex-1 overflow-hidden" : "flex-1 overflow-y-auto px-4 py-6 sm:px-8"}>
           <div className="mx-auto h-full max-w-6xl">
             <TabTransition tabKey={activeTab} className={activeTab === "assistant" ? "h-full" : ""}>
               {activeTab === "assistant" && (
@@ -196,9 +196,9 @@ function AssistantWorkspace() {
                 <div className="space-y-6 pb-8">
                   <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
                     <div>
-                      <h2 className="text-xl font-semibold text-slate-900">Conversation History</h2>
+                      <h2 className="text-xl font-semibold text-slate-900">Conversation history</h2>
                       <p className="text-sm text-slate-500">
-                        Your automotive discovery turns from this browser session.
+                        {conversation.length} messages in this browser session
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -227,7 +227,7 @@ function AssistantWorkspace() {
                         No saved automotive conversations yet.
                       </p>
                       <p className="mt-1 text-xs text-slate-500">
-                        Start asking AWY in the AI Assistant tab to see your session transcript here.
+                        Your calls and messages will appear here.
                       </p>
                     </div>
                   ) : (
@@ -235,13 +235,13 @@ function AssistantWorkspace() {
                       {conversation.map((turn) => (
                         <div
                           key={turn.id}
-                          className="rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs animate-awy-enter"
+                          className="history-entry animate-awy-enter"
                         >
                           <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
                             <span className="font-semibold uppercase tracking-wider text-slate-700">
                               {turn.sender === "user" ? "You" : "AWY Assistant"}
                             </span>
-                            <span>{turn.timestamp}</span>
+
                             <span>{Number.isNaN(Date.parse(turn.timestamp)) ? turn.timestamp : new Date(turn.timestamp).toLocaleString()}</span>
                           </div>
                           <p className="whitespace-pre-line text-sm text-slate-800">{turn.text}</p>
