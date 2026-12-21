@@ -203,6 +203,8 @@ test("continuous calls drain PCM, interrupt, reconnect and reject stale audio", 
   await expect(html).toHaveAttribute("data-starts","3");
   await expect(page.getByText("Listening",{exact:true})).toBeVisible();
   await page.getByText("End call").click();
+  await expect(page.getByRole("dialog", {name:"Call summary"})).toBeVisible();
+  await page.getByRole("button", {name:"Done",exact:true}).click();
   await page.getByRole("button",{name:"New Session"}).click();
   await page.getByLabel("Speak to AWY").click();
   await say("Sedan");
