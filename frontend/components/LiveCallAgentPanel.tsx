@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import type { VoiceLifecycleState } from "./AutomotiveAssistant";
-import { VoiceIcon } from "./AwyIcons";
+import Orbit from "./Orbit";
 
 interface LiveCallAgentPanelProps {
+  compact: boolean;
   inCall: boolean;
   voiceState: VoiceLifecycleState;
   language: "en" | "ml";
@@ -14,12 +15,11 @@ interface LiveCallAgentPanelProps {
   getOutputLevel?: () => number;
   onToggleMute: () => void;
   onInterrupt: () => void;
-  onEndCall: () => void;
+  onEndCall: (seconds: number) => void;
 }
 
-const BAR_WEIGHTS = [0.45, 0.72, 0.9, 0.62, 1, 0.78, 0.54, 0.88, 0.96, 0.66, 0.82, 0.5, 0.74, 0.92, 0.6, 0.42];
-
 export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
+  compact,
   inCall,
   voiceState,
   language,
@@ -32,7 +32,7 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
   onEndCall,
 }) => {
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [energy, setEnergy] = useState(0.15);
+
 
   useEffect(() => {
     if (!inCall) return;
@@ -44,17 +44,6 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
       setElapsedSeconds(0);
     };
   }, [inCall]);
-
-  useEffect(() => {
-    if (!inCall) return;
-    let rafId = 0;
-    const tick = () => {
-      setEnergy(Math.min(1, getOutputLevel?.() ?? 0));
-      rafId = window.requestAnimationFrame(tick);
-    };
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [getOutputLevel, inCall, voiceState]);
 
   if (!inCall) return null;
 
@@ -74,10 +63,10 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
   return (
     <section
       aria-label="Live Call Agent Interface"
-      className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-white"
+      className="call-strip mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-900 px-3 py-2 text-white"
     >
       <div className="flex items-center gap-3">
-        <VoiceIcon className="h-5 w-5 text-emerald-300" />
+        {!compact && <Orbit className="call-orbit" state={voiceState} level={getOutputLevel} />}
         <div>
           <div className="flex items-center gap-2 text-sm font-semibold">
             <span role="status">{statusLabel[voiceState]}</span>
@@ -86,12 +75,6 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
           <div className="text-xs text-indigo-100">
             {interimTranscript || (language === "ml" ? "ഇടയ്ക്ക് സംസാരിക്കാം" : "Speak anytime to interrupt")}
           </div>
-        </div>
-        <div className="flex h-8 items-center gap-0.5" aria-hidden="true">
-          {BAR_WEIGHTS.map((weight, index) => (
-            <span key={index} className="w-1 rounded-full bg-emerald-300"
-              style={{height: 3 + 28 * weight * energy}} />
-          ))}
         </div>
       </div>
         {/* Call Controls */}
@@ -121,11 +104,11 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
 
           <button
             type="button"
-            onClick={onEndCall}
+            onClick={() => onEndCall(elapsedSeconds)}
             aria-label="Hang up live call"
             className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-smooth hover:bg-rose-700"
           >
-            Hang up
+            End call
           </button>
         </div>
     </section>
