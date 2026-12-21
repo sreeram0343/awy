@@ -1,35 +1,14 @@
 import React from "react";
 
-// AWY Brand Logo (Delta Triangle Gradient)
 export const AwyLogo: React.FC<{ className?: string }> = ({ className = "w-8 h-8" }) => (
-  <svg className={className} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-      <linearGradient id="awy-logo-grad" x1="4" y1="28" x2="28" y2="4" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#2563eb" />
-        <stop offset="50%" stopColor="#4f46e5" />
-        <stop offset="100%" stopColor="#7c3aed" />
-      </linearGradient>
-      <linearGradient id="awy-logo-inner" x1="10" y1="22" x2="22" y2="10" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#38bdf8" />
-        <stop offset="100%" stopColor="#818cf8" />
-      </linearGradient>
-    </defs>
-    <path
-      d="M16 3.5L4 25.5C3.3 26.8 4.2 28.5 5.8 28.5H26.2C27.8 28.5 28.7 26.8 28 25.5L16 3.5Z"
-      stroke="url(#awy-logo-grad)"
-      strokeWidth="3.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M16 11.5L9.5 23.5H22.5L16 11.5Z"
-      fill="url(#awy-logo-inner)"
-      fillOpacity="0.85"
-    />
+  <svg aria-hidden="true" className={className} viewBox="0 0 40 40" fill="none">
+    <circle cx="20" cy="20" r="13" fill="currentColor"/>
+    <ellipse cx="20" cy="20" rx="21" ry="6.5" transform="rotate(-36 20 20)" stroke="currentColor" strokeWidth="1.6"/>
+    <path d="M9 31 Q21 28 32 13" stroke="white" strokeWidth="1.7"/>
+    <circle cx="31" cy="5" r="2" fill="currentColor"/>
   </svg>
 );
 
-// Navigation Icons
 export const HomeIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
   <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
     <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
@@ -248,16 +227,7 @@ export const PlusIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-
 );
 
 export const AwyLogoMark: React.FC<{ size?: number }> = ({ size = 32 }) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path
-      d="M16 3.5L4 25.5C3.3 26.8 4.2 28.5 5.8 28.5H26.2C27.8 28.5 28.7 26.8 28 25.5L16 3.5Z"
-      stroke="#0f172a"
-      strokeWidth="3.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path d="M16 11.5L9.5 23.5H22.5L16 11.5Z" fill="#0f172a" fillOpacity="0.85" />
-  </svg>
+  <span style={{width:size, height:size}} className="inline-flex"><AwyLogo className="h-full w-full" /></span>
 );
 
 export const ShieldIcon: React.FC<{ className?: string }> = ({ className = "w-5 h-5" }) => (
