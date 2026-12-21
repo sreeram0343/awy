@@ -128,7 +128,7 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
           {language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥന" : "Test Drive Requests"}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Check real dealership slot availability and submit a consented test-drive request.
+          Choose a dealership and check a time before you book.
         </p>
       </div>
 
