@@ -200,12 +200,12 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
       {/* Title */}
       <div className="border-b border-zinc-200 pb-5">
         <h1 className="text-xl font-bold tracking-tight text-zinc-950 sm:text-2xl">
-          {language === "ml" ? "ഫിനാൻസ് & EMI കാൽക്കുലേറ്റർ" : "Deterministic Reducing-Balance EMI Planner"}
+          {language === "ml" ? "ഫിനാൻസ് & EMI കാൽക്കുലേറ്റർ" : "Finance & EMI"}
         </h1>
         <p className="mt-1 text-xs text-zinc-500">
           {language === "ml"
             ? "സംസ്ഥാന നികുതികളും ബാങ്ക് ഫിനാൻസ് മാനദണ്ഡങ്ങളും അനുസരിച്ചുള്ള കൃത്യമായ കണക്കുകൂട്ടൽ"
-            : "State-wise on-road pricing and verified monthly installment schedule adhering to standard banking formulas"}
+            : "Estimate your on-road price and monthly payments."}
         </p>
       </div>
 
@@ -252,7 +252,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
               <label className="block text-xs font-medium text-zinc-700 mb-1.5">
                 {language === "ml" ? "രജിസ്ട്രേഷൻ സംസ്ഥാനം (RTO നിരക്ക്)" : "Registration State (RTO Tax Rate)"}
               </label>
-              <div className="grid grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
                   { code: "KL", name: "Kerala (12%)" },
                   { code: "KA", name: "Karnataka (14%)" },
