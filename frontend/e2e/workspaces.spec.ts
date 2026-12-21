@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 
 test("all customer views open", async ({ page }) => {
   const views = {
-    assistant: /How can AWY help/,
-    finance: /Deterministic Reducing-Balance EMI Planner/,
+    assistant: /Voice assistant/,
+    finance: /Finance & EMI/,
     test_drives: /Test Drive Requests/,
     my_vehicles: /^My Vehicles$/,
     ownership_support: /Ownership Support & Resolution/,
-    history: /Conversation History/,
-    settings: /Preferences & Privacy Controls/,
+    history: /Conversation history/,
+    settings: /Profile & settings/,
   };
   for (const [tab, heading] of Object.entries(views)) {
     await page.goto(`/assistant?tab=${tab}`);
@@ -26,7 +26,7 @@ test("legacy vehicle links start a conversation without loading inventory", asyn
     await expect(page.getByLabel("Speak to AWY")).toBeVisible();
     await expect(page.getByText(/catalogue?|explore vehicles|verified inventory/i)).toHaveCount(0);
   }
-  await expect(page.getByText(/What kind of vehicle/)).toBeVisible();
+  await expect(page.getByText('Start a voice call')).toBeVisible();
   await expect(page.getByRole("button", { name: "View Specs" })).toHaveCount(0);
   expect(inventory).toEqual([]);
 });
@@ -50,9 +50,13 @@ test("all staff views open for the dealership manager", async ({ page }) => {
     Analytics: /Measured Agent Telemetry & Evaluations/,
     Administration: /System Diagnostics & Security Readiness/,
   };
-  for (const [tab, heading] of Object.entries(views)) {
-    await page.getByRole("button", { name: tab, exact: true }).click();
-    await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width, height:850});
+    for (const [tab, heading] of Object.entries(views)) {
+      await page.getByRole("button", { name: tab, exact: true }).click();
+      await expect(page.getByRole("heading", { name: heading })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), {message:tab}).toBeLessThanOrEqual(width);
+    }
   }
   await expect(page.getByText("ready", { exact: true }).last()).toBeVisible();
 });
