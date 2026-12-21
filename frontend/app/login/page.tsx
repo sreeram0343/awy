@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { API_V1_BASE } from "../../lib/api";
 import { useAuth } from "../../components/AuthProvider";
-import { AwyLogoMark, CheckIcon, GoogleLogo, ShieldIcon, VoiceIcon } from "../../components/AwyIcons";
+import { AwyLogoMark, CheckIcon, GoogleLogo, VoiceIcon } from "../../components/AwyIcons";
+import Orbit from "../../components/Orbit";
 import { FadeIn, SlideUp } from "../../components/MotionPrimitives";
 
 declare global {
@@ -188,16 +189,7 @@ function LoginContent() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-gradient-to-br from-slate-50 via-white to-indigo-50/50 text-slate-900">
-      {/* Subtle animated ambient background elements */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-24 -right-24 h-80 w-80 rounded-full bg-indigo-200/30 blur-3xl animate-awy-float" />
-        <div
-          className="absolute -bottom-24 -left-24 h-80 w-80 rounded-full bg-blue-200/25 blur-3xl animate-awy-float"
-          style={{ animationDelay: "3s" }}
-        />
-      </div>
-
+    <div className="access min-h-dvh">
       <header className="relative z-10 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3.5 sm:px-8">
           <Link href="/" className="flex items-center gap-3 group">
@@ -219,46 +211,15 @@ function LoginContent() {
       </header>
 
       <main className="relative z-10 mx-auto grid max-w-6xl grid-cols-1 items-center gap-10 px-5 py-12 sm:px-8 lg:grid-cols-12 lg:py-20">
-        {/* Left Value Summary */}
-        <SlideUp className="space-y-6 lg:col-span-6">
-          <span className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50/70 px-3.5 py-1 text-xs font-semibold text-indigo-700">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-600" />
-            Verified Customer &amp; Dealership Access
-          </span>
-
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-            Continue your automotive journey with verified continuity.
-          </h1>
-
-          <p className="max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
-            Sign in with your Google account to sync vehicle discovery preferences, EMI plans,
-            test-drive requests, and post-purchase ownership history across sessions—or continue as
-            a guest anytime.
-          </p>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-2xs transition-smooth hover:border-indigo-200">
-              <div className="flex items-center gap-2 text-indigo-700">
-                <VoiceIcon className="h-4 w-4" />
-                <span className="text-xs font-semibold">Live Voice Discovery</span>
-              </div>
-              <p className="mt-1.5 text-xs text-slate-600">
-                Bilingual English &amp; Malayalam voice calls with real-time recommendations.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-2xs transition-smooth hover:border-indigo-200">
-              <div className="flex items-center gap-2 text-emerald-700">
-                <ShieldIcon className="h-4 w-4" />
-                <span className="text-xs font-semibold">Consent-First Memory</span>
-              </div>
-              <p className="mt-1.5 text-xs text-slate-600">
-                Export, edit, or delete saved preferences in one click under DPDP Act controls.
-              </p>
-            </div>
-          </div>
+        <SlideUp className="lg:col-span-6">
+          <Orbit className="access-orbit" />
+          <h1>{mode === "staff" ? "Dealership access" : searchParams.get("mode") === "register" ? "Create your account" : "Continue your automotive journey"}</h1>
+          <p className="mt-4 text-sm text-slate-600">{mode === "staff" ? "Use the credential issued by your dealership." : "Use Google to create or access your AWY profile."}</p>
+          {mode === "customer" && <Link className="mt-3 inline-block text-sm underline underline-offset-4" href={searchParams.get("mode") === "register" ? "/login" : "/login?mode=register"}>
+            {searchParams.get("mode") === "register" ? "Already registered? Sign in" : "New to AWY? Create an account"}
+          </Link>}
         </SlideUp>
 
-        {/* Right Sign-In Card */}
         <SlideUp delayMs={80} className="lg:col-span-6">
           <div className="mx-auto w-full max-w-md rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xl shadow-slate-200/50 sm:p-8">
             {/* Mode Tabs */}
@@ -337,7 +298,7 @@ function LoginContent() {
                 ) : (
                   <>
                     <div>
-                      <h2 className="text-lg font-bold text-slate-900">Sign in with Google</h2>
+                      <h2 className="text-lg font-bold text-slate-900">{searchParams.get("mode") === "register" ? "Register with Google" : "Sign in with Google"}</h2>
                       <p className="mt-1 text-xs text-slate-500">
                         Use your Google account to save preferences, vehicles, and test-drive
                         appointments securely.
@@ -369,19 +330,7 @@ function LoginContent() {
                       </div>
                     ) : (
                       <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-amber-900 animate-awy-enter">
-                        <p className="font-semibold">Google OAuth Client ID Not Configured</p>
-                        <p className="leading-relaxed text-amber-800">
-                          Set <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">GOOGLE_CLIENT_ID</code> in the backend environment or{" "}
-                          <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">NEXT_PUBLIC_GOOGLE_CLIENT_ID</code> in the frontend to enable Google Sign-In.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleGooglePopup}
-                          className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition-smooth hover:bg-slate-50 active:scale-[0.98]"
-                        >
-                          <GoogleLogo className="h-4 w-4" />
-                          <span>Continue with Google</span>
-                        </button>
+                        <p role="status">Google sign-in is unavailable. You can still talk to AWY as a guest.</p>
                       </div>
                     )}
 
