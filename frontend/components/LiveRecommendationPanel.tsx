@@ -122,15 +122,15 @@ export const LiveRecommendationPanel: React.FC<LiveRecommendationPanelProps> = (
   return (
     <aside
       aria-label="Live Recommendations and Discovery Profile"
-      className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs animate-awy-enter"
+      className="plan flex flex-col gap-5 bg-white p-4 animate-awy-enter"
     >
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700">
-            Live Recommendation Engine
+            Session
           </p>
           <h2 className="text-sm font-bold text-slate-900">
-            {language === "ml" ? "തത്സമയ നിർദ്ദേശങ്ങൾ" : "Live Insights & Next Steps"}
+            {language === "ml" ? "തത്സമയ നിർദ്ദേശങ്ങൾ" : "Your plan"}
           </h2>
         </div>
         {intent && (
@@ -143,7 +143,7 @@ export const LiveRecommendationPanel: React.FC<LiveRecommendationPanelProps> = (
       {/* Discovery Progress */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-[11px] text-slate-500">
-          <span>Discovery Profile</span>
+          <span>Preferences</span>
           <span className="font-semibold text-slate-700">{progressPercent}%</span>
         </div>
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
