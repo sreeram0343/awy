@@ -204,10 +204,10 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
       <div className="flex flex-col justify-between gap-3 border-b border-slate-200 pb-5 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Preferences & Privacy Controls
+            Profile & settings
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Control what AWY remembers across your automotive visits. You can edit, withdraw consent, or erase data anytime.
+            {user?.name || "Guest"} · Manage your information, voice and privacy.
           </p>
         </div>
         <button
@@ -235,7 +235,7 @@ export const CustomerPrivacyView: React.FC<CustomerPrivacyViewProps> = ({
           onSubmit={handleLinkProfile}
           className="rounded-2xl border border-slate-200 bg-white p-6 text-xs space-y-4"
         >
-          <h2 className="text-sm font-bold text-slate-900">Identify Profile to Manage Preferences</h2>
+          <h2 className="text-sm font-bold text-slate-900">Your details</h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <input
               type="text"
