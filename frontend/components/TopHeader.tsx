@@ -34,13 +34,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
         <button
           type="button"
-          onClick={onOpenCommandPalette}
+          aria-label="Search AWY" onClick={onOpenCommandPalette}
           className="group flex min-w-0 w-full max-w-md items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2 text-left text-sm text-slate-500 transition-colors hover:border-slate-300 hover:bg-white"
         >
           <span className="flex min-w-0 items-center gap-2">
             <SearchIcon className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-slate-600" />
-            <span className="truncate text-xs sm:text-sm text-slate-500">
-              Ask AWY about cars, bikes, EMI, or test drives...
+            <span className="hidden sm:block truncate text-xs sm:text-sm text-slate-500">
+              Search AWY
             </span>
           </span>
           <span className="hidden shrink-0 sm:inline-flex items-center space-x-1 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-500">
@@ -108,7 +108,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           href="/staff"
           className="hidden whitespace-nowrap xl:inline-flex items-center rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition-smooth"
         >
-          For Dealerships
+          Dealerships
         </Link>
       </div>
     </header>
