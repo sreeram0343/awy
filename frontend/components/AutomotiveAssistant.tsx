@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Orbit from "./Orbit";
 import { CallAudio } from "../lib/voiceAudio";
 import { BuyerShortlist, type CarOption } from "./BuyerShortlist";
 import { isLikelySelfEcho } from "../lib/echoGuard";
@@ -52,7 +53,7 @@ interface AutomotiveAssistantProps {
   externalPrompt: string | null;
   onClearExternalPrompt: () => void;
   onOpenVoiceSettings: () => void;
-  onSwitchTab?: (tab: "finance" | "test_drives" | "ownership_support") => void;
+  onSwitchTab?: (tab: "history" | "finance" | "test_drives" | "ownership_support") => void;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -165,6 +166,16 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   }, [stopPlayback]);
 
   useEffect(() => () => cleanup(), [cleanup, sessionId]);
+
+  const callStart = useRef(0);
+  const [summary, setSummary] = useState<{duration:number; turns:ConversationTurn[]} | null>(null);
+  const highlights = summary?.turns.filter(t => t.sender === "user").map(t => t.text) ?? [];
+  const lastAnswer = summary?.turns.slice().reverse().find(t => t.sender === "assistant");
+  const lastCars = summary?.turns.slice().reverse().find(t => t.shortlist?.length)?.shortlist;
+  const hangUp = (duration: number) => {
+    setSummary({duration, turns:conversation.slice(callStart.current)});
+    handleInterruptOrStop();
+  };
 
   const handleInterruptOrStop = () => {
     cleanup();
@@ -496,6 +507,8 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     };
     setVoiceError(null);
     setVoiceState("Connecting");
+    setSummary(null);
+    callStart.current = conversation.length;
     setInCall(true);
     void player.resume().catch(error => fail(String(error)));
     connect();
@@ -711,12 +724,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   };
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col px-3 pt-3 sm:px-5">
+    <div className="studio mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col px-3 pt-3 sm:px-5">
       {/* Primary Automotive Consultation Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 pb-2">
         <div>
           <h1 className="text-base font-bold text-slate-900 sm:text-xl">
-            {language === "ml" ? "വാഹന സഹായം" : "Your car advisor"}
+            {language === "ml" ? "വാഹന സഹായം" : "Voice assistant"}
           </h1>
         </div>
 
@@ -746,7 +759,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             disabled={inCall} onClick={onOpenVoiceSettings}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
           >
-            Voice Config
+            Voice settings
           </button>
           {conversation.length > 0 && (
             <button
@@ -782,47 +795,23 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </div>
       )}
 
-      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 overflow-hidden lg:grid-cols-12">
+      <div className="session-grid mt-3 grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 overflow-hidden lg:grid-cols-12">
         <div className={`min-h-0 overflow-y-auto pb-3 lg:col-span-8 ${showInsightsMobile ? "hidden lg:block" : ""}`}>
         {conversation.length === 0 ? (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
-            <div>
-              <p className="text-lg font-medium text-slate-800">
-                {language === "ml"
-                  ? "ഏത് തരം വാഹനമാണ് വേണ്ടത്, SUV, ഹാച്ച്ബാക്ക്, സെഡാൻ അതോ മറ്റേതെങ്കിലും?"
-                  : "What kind of vehicle are you considering, an SUV, hatchback, sedan or something else?"}
-              </p>
-              <p className="mt-2 text-sm text-slate-500">
-                {language === "ml" ? "മൈക്ക് അമർത്തി സംസാരിക്കാം." : "Tap the microphone to talk, or type your answer below."}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 pt-1">
-              {(language === "ml"
-                ? [
-                    "15 ലക്ഷത്തിൽ താഴെയുള്ള മികച്ച ഫാമിലി കാർ ഏതാണ്?",
-                    "കേരളത്തിൽ 12 ലക്ഷം വിലയുള്ള കാറിന്റെ ഓൺ റോഡ് വില എത്രയാണ്?",
-                    "എന്റെ വാഹനം എപ്പോഴാണ് സർവീസ് ചെയ്യേണ്ടത്?",
-                  ]
-                : [
-                    "Best family SUV under ₹15 lakh?",
-                    "What is the on-road price of a ₹12 lakh car in Kerala?",
-                    "Compare Tata Nexon vs Hyundai Creta",
-                    "When should I service my vehicle?",
-                  ]
-              ).map((starter) => (
-                <button
-                  key={starter}
-                  type="button"
-                  onClick={() => void sendQuery(starter)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition-smooth hover:border-indigo-300 hover:bg-indigo-50/50 hover:text-indigo-700"
-                >
-                  {starter}
-                </button>
-              ))}
-            </div>
+          <div className="call-stage">
+            <Orbit state={voiceState} level={() => call.current?.getLevel() ?? 0}/>
+            <h2>{language === "ml" ? "എങ്ങനെ സഹായിക്കാം?" : inCall ? (voiceState === "Processing" ? "Thinking…" : voiceState === "Speaking" ? "AWY is speaking" : voiceState === "Connecting" ? "Connecting…" : "Go ahead, I’m here.") : "What’s on your mind?"}</h2>
+            {!inCall && <button className="solid-pill" aria-label="Speak to AWY" type="button" onClick={() => void startVoiceCapture()}>
+              <VoiceIcon />{language === "ml" ? "സംസാരിക്കാം" : "Start a voice call"}
+            </button>}
+            {!inCall && <div className="sample-prompts">
+              {(language === "ml" ? ["15 ലക്ഷത്തിൽ താഴെയുള്ള മികച്ച ഫാമിലി കാർ ഏതാണ്?", "എന്റെ വാഹനം എപ്പോഴാണ് സർവീസ് ചെയ്യേണ്ടത്?"] :
+                ["Petrol automatic sedan under ₹15 lakh", "Compare Tata Nexon vs Hyundai Creta"]).map(prompt =>
+                <button type="button" key={prompt} onClick={() => void sendQuery(prompt)}>{prompt}</button>)}
+            </div>}
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-4 thread">
             {conversation.map((turn) => (
               <div
                 key={turn.id}
@@ -921,9 +910,24 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </div>
       </div>
 
+      {summary && <dialog aria-label="Call summary" className="recap" ref={node => { if (node && !node.open) node.showModal(); }}
+        onCancel={() => setSummary(null)}>
+        <div className="kicker"><i/>Call ended · {Math.floor(summary.duration / 60)}m {summary.duration % 60}s</div>
+        <h2>Call summary</h2>
+        <p>{highlights.length} {highlights.length === 1 ? "message" : "messages"} · {language === "ml" ? "മലയാളം" : "English"}</p>
+        {highlights.length > 0 && <p className="mt-4 text-sm">You said “{highlights.slice(-3).join(" · ")}”</p>}
+        {lastCars && <h3 className="mt-5 font-medium">
+          {lastCars.map(c => c.name + " " + c.variant).join(" · ")}
+        </h3>}
+        <p className="my-5">{lastAnswer?.text || "No completed answers in this call."}</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <button autoFocus type="button" className="solid-pill" onClick={() => setSummary(null)}>Done</button>
+          <button type="button" onClick={() => {setSummary(null);onSwitchTab?.("history");}}>View history ↗</button>
+        </div>
+      </dialog>}
       {/* Unified Voice + Text Input Bar */}
-      <div className="relative z-20 shrink-0 border-t border-slate-200 bg-white pt-2 pb-2">
-      <LiveCallAgentPanel
+      <div className="composer relative z-20 shrink-0 border-t border-slate-200 bg-white pt-2 pb-2">
+      <LiveCallAgentPanel compact={conversation.length === 0} key={String(inCall)}
         inCall={inCall}
         voiceState={voiceState}
         language={language}
@@ -936,7 +940,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           if (mutedRef.current) stopPlayback();
         }}
         onInterrupt={() => call.current?.interrupt()}
-        onEndCall={handleInterruptOrStop}
+        onEndCall={hangUp}
       />
 
       {voiceError && (
@@ -989,6 +993,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
           <input
             type="text"
+            aria-label="Message AWY"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={
@@ -999,7 +1004,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             className="min-w-[180px] flex-1 px-2 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
           />
 
-          {inCall || voiceState === "Connecting" ||
+          {inCall ? null : voiceState === "Connecting" ||
           voiceState === "Listening" ||
           voiceState === "Processing" ||
           voiceState === "Speaking" ? (
@@ -1008,9 +1013,9 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               onClick={handleInterruptOrStop}
               className="rounded-xl bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
             >
-              {inCall ? "End call" : "Stop"}
+              Stop
             </button>
-          ) : (
+          ) : conversation.length === 0 ? null : (
             <button
               type="button"
               onClick={() => void startVoiceCapture()}
