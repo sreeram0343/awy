@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CallAudio } from "../lib/voiceAudio";
+import { BuyerShortlist, type CarOption } from "./BuyerShortlist";
 import { isLikelySelfEcho } from "../lib/echoGuard";
 import { API_V1_BASE, getWebSocketOrigin } from "../lib/api";
 import { SendIcon, VoiceIcon } from "./AwyIcons";
@@ -29,6 +30,7 @@ export interface WebSearchSource {
 }
 
 export interface ConversationTurn {
+  shortlist?: CarOption[];
   id: string;
   sender: "user" | "assistant";
   text: string;
@@ -122,8 +124,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   };
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversation, voiceState]);
+    const latest = endRef.current?.previousElementSibling;
+    if (!latest) return;
+    const reveal = () => latest.scrollIntoView({ block: "start", behavior: "instant" });
+    reveal();
+    window.addEventListener("resize", reveal);
+    return () => window.removeEventListener("resize", reveal);
+  }, [conversation]);
 
   const [inCall, setInCall] = useState(false);
   const call = useRef<{
@@ -194,8 +201,16 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       handleInterruptOrStop();
       setVoiceError(message);
     };
-    const append = (sender: ConversationTurn["sender"], text: string) =>
-      onAppendTurn({ id: nextId(sender), sender, text, timestamp: new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) });
+    const append = (sender: ConversationTurn["sender"], text: string, shortlist?: CarOption[]) =>
+      onAppendTurn({ id: nextId(sender), sender, text, shortlist, timestamp: new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}) });
+    let welcomeTimer = 0;
+    let heardBuyer = false;
+    const welcome = () => {
+      if (closed || turn || heardBuyer || pending || !releaseCapture || mutedRef.current ||
+          socket.readyState !== WebSocket.OPEN) return;
+      busy = true;
+      socket.send(JSON.stringify({type:"call_start", language, turn_id: ++turn}));
+    };
 
     const interrupt = () => {
       if (transcription) setVoiceState("Listening");
@@ -238,6 +253,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       socket.onopen = () => {
         if (closed) return;
         setVoiceState("Listening");
+        if (releaseCapture) welcomeTimer = window.setTimeout(welcome, 450);
         if (pending) {
           submit(pending, pendingSource);
           pending = "";
@@ -247,10 +263,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         if (closed) return;
         const event = JSON.parse(data);
         if (event.turn_id !== undefined && event.turn_id !== turn) return;
-        if (event.type === "agent_transcript") {
+        if (event.type === "welcome") {
+          rememberSpoken(event.text);
+        } else if (event.type === "agent_transcript") {
           retries = 0;
           rememberSpoken(String(event.text || ""));
-          append("assistant", event.text);
+          append("assistant", event.text, event.shortlist);
         } else if (event.type === "echo_suppressed") {
           busy = false;
           if (!player.playing) setVoiceState("Listening");
@@ -416,10 +434,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         micStream = stream;
         releaseCapture = await player.capture(stream, () => {
           if (closed) return;
+          heardBuyer = true;
           interrupt();
           setVoiceState("Listening");
         }, transcribe);
         if (closed) releaseCapture();
+        else if (socket.readyState === WebSocket.OPEN) welcomeTimer = window.setTimeout(welcome, 450);
       } catch (err) {
         if (closed) return;
         const name = err instanceof DOMException ? err.name : "";
@@ -448,6 +468,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       },
       close: () => {
         closed = true;
+        clearTimeout(welcomeTimer);
         transcription?.abort();
         releaseCapture?.();
         clearTimeout(reconnectTimer);
@@ -527,6 +548,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           id: nextId("a"),
           sender: "assistant",
           text: respText,
+          shortlist: data.session_memory?.shortlist,
           timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           intent: data.session_memory?.user_intent,
           webSearchSources: Array.isArray(data.session_memory?.web_search_results)
@@ -676,20 +698,13 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   };
 
   return (
-    <div className="mx-auto flex h-full max-w-5xl flex-col px-4 py-6 sm:px-6 lg:px-8">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col px-3 pt-3 sm:px-5">
       {/* Primary Automotive Consultation Header */}
-      <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-5 sm:flex-row sm:items-end">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 pb-2">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            {language === "ml"
-              ? "ഇന്ന് നിങ്ങളുടെ വാഹന യാത്രയിൽ AWY എങ്ങനെ സഹായിക്കാം?"
-              : "How can AWY help with your automotive journey today?"}
+          <h1 className="text-base font-bold text-slate-900 sm:text-xl">
+            {language === "ml" ? "വാഹന സഹായം" : "Your car advisor"}
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600">
-            {language === "ml"
-              ? "വാഹന ആവശ്യങ്ങൾ, ബജറ്റ്, EMI, ടെസ്റ്റ് ഡ്രൈവ്, സർവീസ് ഷെഡ്യൂൾ, വാറന്റി, പരാതി പരിഹാരം എന്നിവയ്ക്കായി ചോദിക്കൂ."
-              : "With you, beyond the purchase — vehicle advocacy, finance, service schedules, warranty, and support."}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -748,37 +763,14 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         </div>
       </div>
 
-      <LiveCallAgentPanel
-        inCall={inCall}
-        voiceState={voiceState}
-        language={language}
-        isMuted={isMuted}
-        interimTranscript={interimTranscript}
-        activeTool={lastTool?.tool_name}
-        getOutputLevel={() => call.current?.getLevel() ?? 0}
-        onToggleMute={() => {
-          mutedRef.current = !isMuted;
-          setIsMuted(mutedRef.current);
-          if (mutedRef.current) stopPlayback();
-        }}
-        onInterrupt={() => call.current?.interrupt()}
-        onEndCall={handleInterruptOrStop}
-      />
-
-      {voiceError && (
-        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 animate-awy-fade">
-          {voiceError}
-        </div>
-      )}
-
       {handoffStatus && (
         <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs text-indigo-800 animate-awy-fade">
           {handoffStatus}
         </div>
       )}
 
-      <div className="mt-5 grid flex-1 grid-cols-1 gap-6 overflow-hidden lg:grid-cols-12">
-        <div className="flex flex-col overflow-y-auto pb-6 lg:col-span-8">
+      <div className="mt-3 grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-6 overflow-hidden lg:grid-cols-12">
+        <div className={`min-h-0 overflow-y-auto pb-3 lg:col-span-8 ${showInsightsMobile ? "hidden lg:block" : ""}`}>
         {conversation.length === 0 ? (
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-6">
             <div>
@@ -831,6 +823,10 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                   }`}
                 >
                   <p className="whitespace-pre-line">{turn.text}</p>
+                  {turn.sender === "assistant" && !!turn.shortlist?.length && (
+                    <BuyerShortlist cars={turn.shortlist}
+                      ask={turn === conversation[conversation.length - 1] ? prompt => void sendQuery(prompt) : undefined} />
+                  )}
                   {turn.sender === "assistant" && turn.webSearchSources && turn.webSearchSources.length > 0 && (
                     <div className="mt-3 border-t border-slate-100 pt-2.5">
                       <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -913,7 +909,30 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       </div>
 
       {/* Unified Voice + Text Input Bar */}
-      <div className="sticky bottom-0 border-t border-slate-200 bg-white pt-3 pb-2">
+      <div className="relative z-20 shrink-0 border-t border-slate-200 bg-white pt-2 pb-2">
+      <LiveCallAgentPanel
+        inCall={inCall}
+        voiceState={voiceState}
+        language={language}
+        isMuted={isMuted}
+        interimTranscript={interimTranscript}
+        getOutputLevel={() => call.current?.getLevel() ?? 0}
+        onToggleMute={() => {
+          mutedRef.current = !isMuted;
+          setIsMuted(mutedRef.current);
+          if (mutedRef.current) stopPlayback();
+        }}
+        onInterrupt={() => call.current?.interrupt()}
+        onEndCall={handleInterruptOrStop}
+      />
+
+      {voiceError && (
+        <div role="alert" className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-700 animate-awy-fade">
+          {voiceError}
+        </div>
+      )}
+
+
         {interimTranscript && (
           <div className="mb-2 flex items-center justify-between rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-1.5 text-xs text-indigo-800">
             <span className="truncate">Listening: &ldquo;{interimTranscript}&rdquo;</span>

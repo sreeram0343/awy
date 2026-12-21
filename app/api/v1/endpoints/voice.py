@@ -92,6 +92,7 @@ async def _run_automotive_turn(
             tool_trace,
             {
                 "active_agent": lg_res["active_agent"],
+                "shortlist": lg_res.get("shortlist", []),
                 "user_intent": lg_res["intent"],
                 "execution_status": lg_res["status"],
                 "customer_requirements": lg_res.get("customer_requirements") or {},
@@ -551,7 +552,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
         session.last_agent_at = time.monotonic()
         session.state = "speaking"
         await send({"type": "state_change", "state": "speaking"})
-        await send({"type": "agent_transcript", "text": response_text})
+        await send({"type": "agent_transcript", "text": response_text, "shortlist": mem_dict.get("shortlist", [])})
 
 
         if not options.get("muted"):
@@ -582,6 +583,25 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
     except Exception as exc:
         logger.error("Voice turn failed: %s", type(exc).__name__)
         await send({"type": "error", "message": "Unable to complete the conversation turn."})
+
+
+async def _call_welcome(websocket: WebSocket, options: dict):
+    """An interruptible greeting without creating a fake buyer turn or changing memory."""
+    turn = options.get("turn_id")
+    words = ("നമസ്കാരം, ഞാൻ എവൈ. ഏത് കാറാണ് നിങ്ങൾ അന്വേഷിക്കുന്നത്?"
+             if options.get("language") == "ml" else
+             "Hi, I'm AWY. I'm listening. How can I help?")
+    try:
+        await websocket.send_json({"type": "welcome", "text": words, "turn_id": turn})
+        async for chunk in elevenlabs_service.stream_audio(words, pcm=True):
+            await websocket.send_json({
+                "type": "audio_chunk", "turn_id": turn, "provider": "elevenlabs",
+                "mime_type": "audio/pcm", "sample_rate": 24000,
+                "data": base64.b64encode(chunk).decode("ascii"),
+            })
+    except SpeechError as exc:
+        await websocket.send_json({"type": "audio_unavailable", "code": exc.code, "turn_id": turn})
+    await websocket.send_json({"type": "state_change", "state": "listening", "turn_id": turn})
 
 
 @router.websocket("/stream/{session_id}")
@@ -641,7 +661,9 @@ async def voice_websocket_stream(websocket: WebSocket, session_id: str):
 
             msg_type = data.get("type")
 
-            if msg_type == "interrupt":
+            if msg_type == "call_start" and msg_count == 1:
+                active_turn_task = asyncio.create_task(_call_welcome(websocket, data))
+            elif msg_type == "interrupt":
                 session.is_interrupted = True
                 if active_turn_task and not active_turn_task.done():
                     active_turn_task.cancel()

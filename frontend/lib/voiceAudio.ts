@@ -24,12 +24,12 @@ export class CallAudio {
       else onClip(data.length ? encodeWav(data, ctx.sampleRate) : "");
     };
     input.connect(node);
+    input.connect(this.analyser);
     return () => { input.disconnect(); node.port.close(); };
   }
   get playing() { return this.sources.size > 0; }
 
   getLevel(): number {
-    if (!this.playing) return 0;
     this.analyser.getByteTimeDomainData(this.levelBuffer);
     let sum = 0;
     for (let i = 0; i < this.levelBuffer.length; i++) {

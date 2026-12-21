@@ -9,7 +9,7 @@ from langgraph.graph import END, START, StateGraph
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.checkpointer import sql_checkpoint_store
-from app.agents import advisor, discovery
+from app.agents import advisor, discovery, shortlist
 from app.agents.state import AWYGraphState
 from app.core.logging import logger
 from app.models.agent_ops import AgentRun
@@ -116,6 +116,13 @@ class AWYOrchestrator:
             if intent == "vehicle_discovery":
                 ml = _is_malayalam(text, state.get("language", "en"))
                 reqs = dict(prior)
+                if shortlist.follow_up(text) and reqs.get("body_type") and reqs.get("max_price"):
+                    reply, cards = shortlist.advise(reqs, text, "", ml)
+                    return {
+                        "step_count": step, "current_intent": intent, "active_agent": intent,
+                        "route_target": "verification_handoff", "final_response": reply,
+                        "shortlist": cards, "customer_requirements": reqs, "budget": reqs["max_price"],
+                    }
                 if discovery.is_greeting_only(text):
                     reply = discovery.greeting_reply(reqs, ml)
                     return {
@@ -176,6 +183,15 @@ class AWYOrchestrator:
                 if discovery.is_recommendation_or_comparison(text):
                     reqs = discovery.collect(text, prior)
                     is_comparison = bool(re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b|താരതമ്യം", text.lower()))
+                    if (not is_comparison and shortlist.matches(reqs)
+                            and re.search(r"\b(suggest|recommend|shortlist|options|best)\b", text, re.I)
+                            and not re.search(r"\b(latest|current|live|today|search|safest|mileage|seater)\b", text, re.I)):
+                        reply, cards = shortlist.advise(reqs, text, discovery.respond(reqs, ml), ml)
+                        return {
+                            "step_count": step, "current_intent": intent, "active_agent": "car_buying_advisor",
+                            "route_target": "verification_handoff", "final_response": reply,
+                            "shortlist": cards, "customer_requirements": reqs, "budget": reqs["max_price"],
+                        }
 
                     # Phase 1: ask once concisely when budget + core preference are missing on a buying request
                     if not is_comparison and not reqs.get("max_price") and not advisor.has_minimum_advisor_criteria(reqs):
@@ -302,12 +318,14 @@ class AWYOrchestrator:
                         "final_response": advisor.phase1_questions_prompt(reqs, ml),
                     }
                 reqs = discovery.collect(text, prior)
+                cards = []
                 if discovery.needs_budget_unit(text, prior):
                     reqs = dict(prior)
                     reply = ("ബജറ്റ് ലക്ഷത്തിലാണോ? തുക വ്യക്തമാക്കാമോ?" if ml else
                              "Do you mean lakhs? Please repeat the budget with its currency unit.")
                 else:
                     reply = discovery.respond(reqs, ml)
+                    reply, cards = shortlist.advise(reqs, text, reply, ml)
                     if (not ml and prior.get("max_price") and reqs.get("max_price")
                             and prior["max_price"] != reqs["max_price"]):
                         reply = f"I've updated your budget to ₹{reqs['max_price']:,.0f}. {reply}"
@@ -315,7 +333,7 @@ class AWYOrchestrator:
                     "step_count": step, "current_intent": intent,
                     "customer_requirements": reqs, "budget": reqs.get("max_price"),
                     "active_agent": intent, "route_target": "verification_handoff",
-                    "final_response": reply,
+                    "final_response": reply, "shortlist": cards,
                 }
             reqs = prior
             budget = reqs.get("max_price")
@@ -758,6 +776,7 @@ class AWYOrchestrator:
             "dealership_id": dealership_id,
             "language": language,
             "user_input": user_input,
+            "shortlist": [],
             "current_intent": prior.get("current_intent", "general"),
             "customer_requirements": prior.get("customer_requirements") or {},
             "budget": prior.get("budget"),
@@ -832,6 +851,7 @@ class AWYOrchestrator:
             "active_agent": run.active_agent,
             "status": run.status,
             "response_text": run.output_text,
+            "shortlist": final_state.get("shortlist", []),
             "customer_requirements": final_state.get("customer_requirements") or {},
             "budget": final_state.get("budget"),
             "tool_results": final_state.get("tool_results") or [],

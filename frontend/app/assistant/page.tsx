@@ -139,7 +139,7 @@ function AssistantWorkspace() {
   }, []);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 text-slate-900">
+    <div className="flex h-dvh overflow-hidden bg-slate-50 text-slate-900">
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSelectTab}
@@ -155,9 +155,9 @@ function AssistantWorkspace() {
           setLanguage={setLanguage}
         />
 
-        <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8">
-          <div className="mx-auto max-w-6xl">
-            <TabTransition tabKey={activeTab}>
+        <main className={activeTab === "assistant" ? "min-h-0 flex-1 overflow-hidden" : "flex-1 overflow-y-auto px-4 py-6 sm:px-8"}>
+          <div className="mx-auto h-full max-w-6xl">
+            <TabTransition tabKey={activeTab} className={activeTab === "assistant" ? "h-full" : ""}>
               {activeTab === "assistant" && (
                 <AutomotiveAssistant
                   sessionId={sessionId}

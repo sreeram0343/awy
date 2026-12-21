@@ -7,6 +7,7 @@ class AWYGraphState(TypedDict, total=False):
     dealership_id: str
     language: str
     user_input: str
+    shortlist: List[Dict[str, Any]]
     current_intent: str
     customer_requirements: Dict[str, Any]
     budget: Optional[float]
