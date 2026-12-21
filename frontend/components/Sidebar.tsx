@@ -40,7 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const mainNavItems = [
-    { id: "assistant" as NavTab, label: "AI Assistant", icon: VoiceIcon },
+    { id: "assistant" as NavTab, label: "Voice assistant", icon: VoiceIcon },
     { id: "finance" as NavTab, label: "Finance & EMI", icon: DocumentIcon },
     { id: "test_drives" as NavTab, label: "Test Drives", icon: CheckIcon },
     { id: "my_vehicles" as NavTab, label: "My Vehicles", icon: HeartIcon, badge: ownedCount || undefined },
@@ -49,7 +49,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ];
 
   const bottomNavItems = [
-    { id: "settings" as NavTab, label: "Preferences & Privacy", icon: SettingsIcon },
+    { id: "settings" as NavTab, label: "Profile & settings", icon: SettingsIcon },
     { id: "help" as NavTab, label: "Help", icon: HelpIcon },
   ];
 
@@ -68,7 +68,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 flex w-64 flex-col justify-between border-r border-slate-200/80 bg-white px-3.5 py-5 transition-transform duration-200 md:static md:translate-x-0 ${
+        className={`fixed top-0 bottom-0 left-0 z-50 flex w-60 overflow-y-auto flex-col justify-between border-r border-slate-200/80 bg-white px-3.5 py-5 transition-transform duration-200 md:static md:translate-x-0 ${
           mobileOpen ? "translate-x-0 shadow-xl" : "-translate-x-full md:translate-x-0"
         }`}
       >
@@ -77,13 +77,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
             href="/"
             className="flex items-center space-x-3 px-2.5 select-none group"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-50 p-1.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl text-black p-0.5">
               <AwyLogo className="h-full w-full" />
             </div>
             <div>
               <span className="text-base font-bold tracking-tight text-slate-900">AWY</span>
               <p className="text-[11px] font-medium text-slate-500 -mt-0.5">
-                With you, beyond the purchase.
+                Agent with you
               </p>
             </div>
           </Link>
@@ -95,6 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               return (
                 <button
                   key={item.id}
+                  aria-current={activeTab === item.id ? "page" : undefined}
                   onClick={() => handleSelect(item.id)}
                   className={`group flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-smooth active:scale-[0.99] ${
                     isActive
@@ -128,7 +129,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
             return (
               <button
                 key={item.id}
-                onClick={() => handleSelect(item.id)}
+                aria-current={activeTab === item.id ? "page" : undefined}
+                  onClick={() => handleSelect(item.id)}
                 className={`group flex items-center space-x-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? "bg-indigo-50 text-indigo-700 font-semibold"
