@@ -1,5 +1,9 @@
 # Testing Guide
 
+## Interface checks
+
+Run `npm run test:e2e` in `frontend` with a disposable backend and manager credential. The cosmic suite checks the public pages, customer tabs, a simulated call, its summary and history at 390 and 1440 pixels. The narrow run requests reduced motion. The workspace suite checks the manager views at both widths. The call simulation uses a test socket and does not verify a real microphone or provider.
+
 ## Voice release check
 
 Run the voice Playwright suite and backend discovery tests. The browser suite uses a generated tone and a mocked transcript for capture, plus simulated recognition and audio frames for reconnect tests. Separately check HTTPS with synthetic buyer speech, a real provider account and approved test spend. Confirm a single transcript per utterance, non-silent 24 kHz ElevenLabs output, and no stale audio after interruption. State a ₹12 lakh budget, ask for recall, correct to ₹15 lakh and repeat after reload. Check that a new session has no budget. Measure from end of input to first output signal. Keep physical microphone, echo and listener checks separate.
