@@ -1,3 +1,4 @@
+import { GeistSans } from "geist/font/sans";
 import type { Metadata } from "next";
 import "./globals.css";
 import { AuthProvider } from "../components/AuthProvider";
@@ -14,8 +15,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col bg-slate-50 text-slate-900 font-sans">
+    <html lang="en" className={GeistSans.variable + " h-full antialiased"}>
+      <body className="min-h-full flex flex-col bg-white text-black font-sans">
         <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
