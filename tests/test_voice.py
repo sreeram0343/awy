@@ -55,15 +55,15 @@ async def test_voice_text_fallback_english():
 
 
 @pytest.mark.asyncio
-async def test_voice_text_fallback_malayalam():
+async def test_voice_text_fallback_english_electric():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        sess_resp = await ac.post("/api/v1/voice/session", json={"language": "ml"})
+        sess_resp = await ac.post("/api/v1/voice/session", json={"language": "en"})
         session_id = sess_resp.json()["data"]["session_id"]
 
         response = await ac.post("/api/v1/voice/text", json={
             "session_id": session_id,
-            "text": "നമസ്കാരം, എനിക്ക് നല്ലൊരു ഇലക്ട്രിക് കാർ വേണം",
-            "language": "ml"
+            "text": "Hello, I want a good electric car",
+            "language": "en"
         })
         assert response.status_code == 200
         data = response.json()["data"]
@@ -213,7 +213,7 @@ async def test_configured_voice_provider_contracts(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: AsyncClient(transport=httpx.MockTransport(provider), **kw))
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        tts = (await client.post("/api/v1/voice/elevenlabs/tts", json={"text": "നമസ്കാരം"})).json()["data"]
+        tts = (await client.post("/api/v1/voice/elevenlabs/tts", json={"text": "Hello"})).json()["data"]
         assert tts["provider_status"] == "ok"
         assert base64.b64decode(tts["audio_base64"]) == b"ID3-test"
         session = (await client.post("/api/v1/voice/elevenlabs/session")).json()["data"]
@@ -226,25 +226,25 @@ async def test_configured_voice_provider_contracts(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_recorded_malayalam_transcription(monkeypatch):
+async def test_recorded_english_transcription(monkeypatch):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from app.core.config import settings
 
     audio_bytes = b"RIFF" + bytes(512)
-    generate = AsyncMock(side_effect=[SimpleNamespace(text="നമസ്കാരം"), SimpleNamespace(text="__EMPTY__")])
+    generate = AsyncMock(side_effect=[SimpleNamespace(text="Hello"), SimpleNamespace(text="__EMPTY__")])
     monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-key")
     monkeypatch.setattr(voice_service, "gemini_client", SimpleNamespace(aio=SimpleNamespace(models=SimpleNamespace(generate_content=generate))))
-    payload = {"audio_base64": base64.b64encode(audio_bytes).decode(), "mime_type": "audio/wav", "language": "ml"}
+    payload = {"audio_base64": base64.b64encode(audio_bytes).decode(), "mime_type": "audio/wav", "language": "en"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        for transcript in ("നമസ്കാരം", ""):
+        for transcript in ("Hello", ""):
             response = await client.post("/api/v1/voice/transcribe", json=payload)
             assert response.status_code == 200
             assert response.json()["data"]["transcript"] == transcript
         part, instruction = generate.await_args.kwargs["contents"]
         assert part.inline_data.data == audio_bytes
         assert part.inline_data.mime_type == "audio/wav"
-        assert "Malayalam" in instruction
+        assert "Indian English" in instruction
         monkeypatch.setattr(voice_service, "gemini_client", None)
         assert (await client.post("/api/v1/voice/transcribe", json=payload)).status_code == 503
 

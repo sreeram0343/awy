@@ -28,7 +28,7 @@ class GoogleAuthRequest(BaseModel):
     credential: Optional[str] = Field(None, min_length=10, description="Google Sign-In ID token (JWT)")
     access_token: Optional[str] = Field(None, min_length=10, description="Google OAuth2 access token")
     dealership_id: str = Field(default="apex-kerala-01", min_length=1, max_length=50)
-    preferred_language: Literal["en", "ml"] = "en"
+    preferred_language: Literal["en"] = "en"
 
 
 def _b64url_encode(raw: bytes) -> str:

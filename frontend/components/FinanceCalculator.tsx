@@ -5,7 +5,7 @@ import { API_V1_BASE } from "../lib/api";
 import { useAuth } from "./AuthProvider";
 
 interface FinanceCalculatorProps {
-  language: "en" | "ml";
+  language: "en";
   onLeadCreated?: () => void;
 }
 
@@ -175,9 +175,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
 
       if (res.ok) {
         setLeadSuccessMsg(
-          language === "ml"
-            ? "നിങ്ങളുടെ ഫിനാൻസ് അപേക്ഷ വിജയകരമായി സമർപ്പിച്ചു. ഞങ്ങളുടെ എക്സിക്യൂട്ടീവ് ഉടൻ ബന്ധപ്പെടും."
-            : "Indicative financing inquiry submitted. A dealership finance advisor will contact you shortly."
+          "Indicative financing inquiry submitted. A dealership finance advisor will contact you shortly."
         );
         setTimeout(() => {
           setShowLeadModal(false);
@@ -200,12 +198,10 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
       {/* Title */}
       <div className="border-b border-zinc-200 pb-5">
         <h1 className="text-xl font-bold tracking-tight text-zinc-950 sm:text-2xl">
-          {language === "ml" ? "ഫിനാൻസ് & EMI കാൽക്കുലേറ്റർ" : "Finance & EMI"}
+          {"Finance & EMI"}
         </h1>
         <p className="mt-1 text-xs text-zinc-500">
-          {language === "ml"
-            ? "സംസ്ഥാന നികുതികളും ബാങ്ക് ഫിനാൻസ് മാനദണ്ഡങ്ങളും അനുസരിച്ചുള്ള കൃത്യമായ കണക്കുകൂട്ടൽ"
-            : "Estimate your on-road price and monthly payments."}
+          {"Estimate your on-road price and monthly payments."}
         </p>
       </div>
 
@@ -214,13 +210,13 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
         <div className="lg:col-span-7 space-y-6">
           <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs space-y-5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-              {language === "ml" ? "വാഹനവും വിലയും" : "Petrol car price & state"}
+              {"Petrol car price & state"}
             </h2>
 
             {/* Selected Vehicle Name Indicator */}
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1">
-                {language === "ml" ? "തിരഞ്ഞെടുത്ത വാഹനം" : "Vehicle model (optional)"}
+                {"Vehicle model (optional)"}
               </label>
               <input
                 type="text"
@@ -233,7 +229,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
             {/* Ex-Showroom Slider & Number */}
             <div>
               <div className="flex justify-between items-center text-xs font-medium text-zinc-700 mb-1">
-                <span>{language === "ml" ? "എക്സ്-ഷോറൂം വില" : "Ex-Showroom Price"}</span>
+                <span>{"Ex-Showroom Price"}</span>
                 <span className="font-mono font-bold text-zinc-950">₹{(exShowroomPrice / 100000).toFixed(2)} Lakh</span>
               </div>
               <input
@@ -250,7 +246,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
             {/* Registration State */}
             <div>
               <label className="block text-xs font-medium text-zinc-700 mb-1.5">
-                {language === "ml" ? "രജിസ്ട്രേഷൻ സംസ്ഥാനം (RTO നിരക്ക്)" : "Registration State (RTO Tax Rate)"}
+                {"Registration State (RTO Tax Rate)"}
               </label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
@@ -302,13 +298,13 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
           {/* Loan Parameters */}
           <div className="rounded-xl border border-zinc-200 bg-white p-5 shadow-xs space-y-5">
             <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-              {language === "ml" ? "ലോൺ നിബന്ധനകൾ" : "Loan & Financing Terms"}
+              {"Loan & Financing Terms"}
             </h2>
 
             {/* Down Payment */}
             <div>
               <div className="flex justify-between items-center text-xs font-medium text-zinc-700 mb-1">
-                <span>{language === "ml" ? "ഡൗൺപേയ്മെന്റ്" : "Down Payment"} ({downPaymentPercent}%)</span>
+                <span>{"Down Payment"} ({downPaymentPercent}%)</span>
                 <span className="font-mono font-bold text-zinc-950">₹{downPaymentAmount.toLocaleString("en-IN")}</span>
               </div>
               <input
@@ -329,7 +325,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
             {/* Loan Tenure */}
             <div>
               <div className="flex justify-between items-center text-xs font-medium text-zinc-700 mb-1.5">
-                <span>{language === "ml" ? "ലോൺ കാലാവധി" : "Tenure"}</span>
+                <span>{"Tenure"}</span>
                 <span className="font-mono font-bold text-zinc-950">{tenureMonths / 12} Years ({tenureMonths} Months)</span>
               </div>
               <div className="grid grid-cols-5 gap-2">
@@ -352,7 +348,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
             {/* Interest Rate */}
             <div>
               <div className="flex justify-between items-center text-xs font-medium text-zinc-700 mb-1">
-                <span>{language === "ml" ? "പ്രതിവർഷ പലിശ നിരക്ക്" : "Interest Rate p.a."}</span>
+                <span>{"Interest Rate p.a."}</span>
                 <span className="font-mono font-bold text-zinc-950">{interestRateAnnual.toFixed(1)}%</span>
               </div>
               <input
@@ -376,7 +372,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
           <div className="sticky top-20 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm space-y-6">
             <div>
               <span className="text-[10px] font-semibold tracking-wider uppercase text-zinc-400">
-                {language === "ml" ? "പ്രതിമാസ തവണ" : "Monthly Installment"}
+                {"Monthly Installment"}
               </span>
               <div className="mt-1 flex items-baseline space-x-1">
                 <span className="text-3xl sm:text-4xl font-extrabold font-mono tracking-tight text-zinc-950">
@@ -435,7 +431,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
                 onClick={() => setShowLeadModal(true)}
                 className="w-full rounded-md border border-zinc-900 bg-zinc-900 py-3 text-xs font-semibold text-white shadow-xs hover:bg-zinc-800 active:scale-98 transition"
               >
-                {language === "ml" ? "ലോൺ പ്രീ-അപ്രൂവലിന് അപേക്ഷിക്കുക" : "Apply for Financing Pre-Approval"}
+                {"Apply for Financing Pre-Approval"}
               </button>
               <p className="mt-2 text-center text-[10px] text-zinc-400">
                 DPDP Act Compliant • Zero obligation indicative application
@@ -452,7 +448,7 @@ export const FinanceCalculator: React.FC<FinanceCalculatorProps> = ({
             <div className="flex items-center justify-between border-b border-zinc-100 pb-3 mb-4">
               <div>
                 <h3 className="text-sm font-bold text-zinc-900">
-                  {language === "ml" ? "ഫിനാൻസ് പ്രീ-അപ്രൂവൽ അപേക്ഷ" : "Financing Pre-Approval Application"}
+                  {"Financing Pre-Approval Application"}
                 </h3>
                 <p className="text-[11px] text-zinc-500">
                   {vehicleName} • ₹{monthlyEmi.toLocaleString("en-IN")}/mo

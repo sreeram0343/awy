@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class VoiceSessionCreate(BaseModel):
-    language: Literal["en", "ml"] = Field("en", description="Primary conversation language (English or Malayalam)")
+    language: Literal["en"] = Field("en", description="Primary conversation language (English)")
     dealership_id: Optional[str] = Field("apex-kerala-01", description="Identifier of the dealership")
     customer_name: Optional[str] = Field(None, description="Optional customer display name")
 
@@ -23,7 +23,7 @@ class VoiceTextRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=2000)
     synthesize_audio: bool = Field(True, strict=True)
-    language: Literal["en", "ml"] = "en"
+    language: Literal["en"] = "en"
     customer_id: Optional[str] = None
     consent_given: bool = Field(False, strict=True)
     web_search: bool = False
@@ -32,7 +32,7 @@ class VoiceTextRequest(BaseModel):
 class VoiceTranscribeRequest(BaseModel):
     audio_base64: str = Field(min_length=8, max_length=7_000_000)
     mime_type: str = Field(default="audio/webm", max_length=128)
-    language: Literal["en", "ml"] = "en"
+    language: Literal["en"] = "en"
 
 
 class ToolExecutionTrace(BaseModel):

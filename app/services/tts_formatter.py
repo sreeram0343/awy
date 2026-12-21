@@ -18,22 +18,14 @@ _CURRENCY_WITH_UNIT_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Currency prefix followed by a Malayalam scale unit (e.g., ₹9.40 ലക്ഷം)
-_CURRENCY_ML_UNIT_RE = re.compile(
-    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|\.\d)\s*(ലക്ഷം|കോടി|ആയിരം)",
-    re.IGNORECASE,
-)
-
 # Currency prefix followed by a raw number (e.g., Rs 500000, ₹8,50,000, ₹12,000, ₹25,202.23)
 _CURRENCY_RAW_RE = re.compile(
-    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|\.\d)(?!\s*(?:crores?|lakhs?|lacs?|thousands?|rupees?|ലക്ഷം|കോടി|ആയിരം))",
+    r"(?:₹|\bRs\.?\s*|\bINR\s*)(\d+(?:,\d+)*(?:\.\d+)?)(?!\d|\.\d)(?!\s*(?:crores?|lakhs?|lacs?|thousands?|rupees?))",
     re.IGNORECASE,
 )
 
 # Bare large Indian currency/price integer/decimal (>= 10000 without currency symbol)
 _RAW_LARGE_NUM_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{2,3})+|\d{5,9})(?:\.\d{1,2})?(?![\w])")
-
-_MALAYALAM_RE = re.compile(r"[\u0d00-\u0d7f]")
 
 
 def _trim_num(val: float) -> str:
@@ -102,7 +94,6 @@ def format_for_tts(text: str) -> str:
         return ""
 
     out = str(text)
-    is_ml = bool(_MALAYALAM_RE.search(out))
 
     # 1. Strip markdown formatting, URLs, and inline numeric citations
     out = _MD_LINK_RE.sub(r"\1", out)
@@ -114,15 +105,8 @@ def format_for_tts(text: str) -> str:
 
     # 2. Convert Indian currency expressions (Rs 500000, ₹8,50,000, ₹12,000, Rs. 9.40 lakh)
     out = _CURRENCY_WITH_UNIT_RE.sub(_format_currency_with_unit, out)
-    out = _CURRENCY_ML_UNIT_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}", out)
     out = _CURRENCY_RAW_RE.sub(_format_currency_raw, out)
     out = _RAW_LARGE_NUM_RE.sub(_format_large_raw, out)
-
-    if is_ml:
-        # Clean remaining symbols/slashes while preserving Malayalam text intact
-        out = out.replace("₹", "രൂപ ").replace("—", ", ").replace("–", ", ")
-        out = re.sub(r"\s+", " ", out).strip()
-        return out
 
     # 3. Expand automotive units & rate expressions
     out = re.sub(r"\b(\d+(?:\.\d+)?)\s*(?:kmpl|km/l|km per l)\b", r"\1 kilometers per liter", out, flags=re.IGNORECASE)

@@ -44,8 +44,8 @@ export interface ConversationTurn {
 
 interface AutomotiveAssistantProps {
   sessionId: string;
-  language: "en" | "ml";
-  setLanguage: (lang: "en" | "ml") => void;
+  language: "en";
+  setLanguage: (lang: "en") => void;
   conversation: ConversationTurn[];
   onAppendTurn: (turn: ConversationTurn) => void;
   onRateTurn: (turnId: string, rating: "positive" | "negative") => void;
@@ -347,7 +347,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
     if (mic) {
       mic.continuous = true;
       mic.interimResults = true;
-      mic.lang = language === "ml" ? "ml-IN" : "en-IN";
+      mic.lang = "en-IN";
       mic.onresult = (event) => {
         if (closed) return;
         micRetries = 0;
@@ -729,7 +729,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200 pb-2">
         <div>
           <h1 className="text-base font-bold text-slate-900 sm:text-xl">
-            {language === "ml" ? "വാഹന സഹായം" : "Voice assistant"}
+            Voice assistant
           </h1>
         </div>
 
@@ -800,13 +800,12 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         {conversation.length === 0 ? (
           <div className="call-stage">
             <Orbit state={voiceState} level={() => call.current?.getLevel() ?? 0}/>
-            <h2>{language === "ml" ? "എങ്ങനെ സഹായിക്കാം?" : inCall ? (voiceState === "Processing" ? "Thinking…" : voiceState === "Speaking" ? "AWY is speaking" : voiceState === "Connecting" ? "Connecting…" : "Go ahead, I’m here.") : "What’s on your mind?"}</h2>
+            <h2>{inCall ? (voiceState === "Processing" ? "Thinking…" : voiceState === "Speaking" ? "AWY is speaking" : voiceState === "Connecting" ? "Connecting…" : "Go ahead, I’m here.") : "What’s on your mind?"}</h2>
             {!inCall && <button className="solid-pill" aria-label="Speak to AWY" type="button" onClick={() => void startVoiceCapture()}>
-              <VoiceIcon />{language === "ml" ? "സംസാരിക്കാം" : "Start a voice call"}
+              <VoiceIcon />Start a voice call
             </button>}
             {!inCall && <div className="sample-prompts">
-              {(language === "ml" ? ["15 ലക്ഷത്തിൽ താഴെയുള്ള മികച്ച ഫാമിലി കാർ ഏതാണ്?", "എന്റെ വാഹനം എപ്പോഴാണ് സർവീസ് ചെയ്യേണ്ടത്?"] :
-                ["Petrol automatic sedan under ₹15 lakh", "Compare Tata Nexon vs Hyundai Creta"]).map(prompt =>
+              {(["Petrol automatic sedan under ₹15 lakh", "Compare Tata Nexon vs Hyundai Creta"]).map(prompt =>
                 <button type="button" key={prompt} onClick={() => void sendQuery(prompt)}>{prompt}</button>)}
             </div>}
           </div>
@@ -832,7 +831,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
                   {turn.sender === "assistant" && turn.webSearchSources && turn.webSearchSources.length > 0 && (
                     <div className="mt-3 border-t border-slate-100 pt-2.5">
                       <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                        {language === "ml" ? "വെബ് ഉറവിടങ്ങൾ" : "Web Sources"}
+                        Web Sources
                       </p>
                       <div className="grid gap-1.5 sm:grid-cols-2">
                         {turn.webSearchSources.map((src, idx) => (
@@ -914,7 +913,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         onCancel={() => setSummary(null)}>
         <div className="kicker"><i/>Call ended · {Math.floor(summary.duration / 60)}m {summary.duration % 60}s</div>
         <h2>Call summary</h2>
-        <p>{highlights.length} {highlights.length === 1 ? "message" : "messages"} · {language === "ml" ? "മലയാളം" : "English"}</p>
+        <p>{highlights.length} {highlights.length === 1 ? "message" : "messages"} · English</p>
         {highlights.length > 0 && <p className="mt-4 text-sm">You said “{highlights.slice(-3).join(" · ")}”</p>}
         {lastCars && <h3 className="mt-5 font-medium">
           {lastCars.map(c => c.name + " " + c.variant).join(" · ")}
@@ -965,11 +964,10 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           <select
             disabled={inCall} aria-label="Conversation Language"
             value={language}
-            onChange={(e) => setLanguage(e.target.value as "en" | "ml")}
+            onChange={(e) => setLanguage(e.target.value as "en")}
             className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700"
           >
             <option value="en">EN</option>
-            <option value="ml">മലയാളം</option>
           </select>
 
           <button
@@ -988,7 +986,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               <path d="M2 12h20" />
               <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
             </svg>
-            <span>{language === "ml" ? "വെബ് തിരയൽ" : "Web Search"}</span>
+            <span>Web Search</span>
           </button>
 
           <input
@@ -997,9 +995,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             placeholder={
-              language === "ml"
-                ? "വാഹനങ്ങൾ, വില, EMI അല്ലെങ്കിൽ ടെസ്റ്റ് ഡ്രൈവ് ചോദിക്കൂ..."
-                : "Tell me about your travel needs or budget..."
+              "Tell me about your travel needs or budget..."
             }
             className="min-w-[180px] flex-1 px-2 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-hidden"
           />
@@ -1023,7 +1019,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
               className="order-first inline-flex items-center gap-2 rounded-full bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700"
             >
               <VoiceIcon className="h-4 w-4" />
-              <span>{language === "ml" ? "സംസാരിക്കാം" : "Talk to AWY"}</span>
+              <span>Talk to AWY</span>
             </button>
           )}
 
@@ -1039,7 +1035,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
 
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
           <span>
-            {language === "ml" ? "കോളിൽ നിങ്ങളുടെ ശബ്ദം ജെമിനി എഴുത്താക്കി മാറ്റുന്നു." : "Live calls send speech to Gemini for transcription."}
+            Live calls send speech to Gemini for transcription.
           </span>
           <button
             type="button"

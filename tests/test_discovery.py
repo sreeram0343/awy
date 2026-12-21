@@ -87,18 +87,18 @@ async def test_combined_answers_invalid_tenure_and_session_isolation(client):
 
 
 @pytest.mark.asyncio
-async def test_cash_and_malayalam(client):
+async def test_cash_flow_english(client):
     async def turn(text):
         response = await client.post("/api/v1/agents/turn", json={
-            "conversation_id": "ml", "user_input": text, "language": "ml",
+            "conversation_id": "en-cash", "user_input": text, "language": "en",
         })
         return response.json()["data"]["response_text"]
 
-    assert "ഇന്ധന" in await turn("15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം")
-    assert "യാത്ര" in await turn("പെട്രോൾ")
-    assert "EMI" in await turn("കുടുംബ യാത്ര")
-    reply = await turn("മുഴുവൻ തുകയും")
-    assert "₹1,500,000" in reply and "EMI" not in reply
+    assert "fuel" in (await turn("I need an automatic SUV under 15 lakh")).lower()
+    assert "use" in (await turn("Petrol")).lower()
+    assert "emi" in (await turn("Family trips")).lower()
+    reply = await turn("Pay in full")
+    assert "on-road" in reply and "EMI" not in reply
 
 
 def test_percent_down_and_monthly_cap_are_not_interest_or_price():

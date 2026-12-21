@@ -79,7 +79,7 @@ async def test_tool_registry_permissions_validation_and_injection_defense(test_d
 async def test_langgraph_master_acceptance_journey_and_checkpoint_resume(tmp_path):
     """
     Verifies Phase 2, 3, 6, 8, and 14 Master Acceptance Scenario:
-    1. Malayalam automatic SUV under 15 lakh query -> deterministic budget + transmission enforcement
+    1. English automatic SUV under 15 lakh query -> deterministic budget + transmission enforcement
     2. Complete the customer preferences and calculate EMI
     3. Test drive request with consent -> durable appointment (requested, never auto-confirmed)
     4. Staff reviews & confirms appointment -> status updated to confirmed
@@ -102,20 +102,20 @@ async def test_langgraph_master_acceptance_journey_and_checkpoint_resume(tmp_pat
             mgr_token = await issue_credential(setup_db, "kochi-mgr", "apex-kerala-01", "manager")
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-            # Turn 1: Malayalam automatic SUV under 15 lakh with safety
+            # Turn 1: English automatic SUV under 15 lakh with safety
             t1 = await ac.post(
                 "/api/v1/agents/turn",
                 json={
                     "conversation_id": "master-conv-1",
-                    "user_input": "15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള നല്ല സുരക്ഷയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
-                    "language": "ml",
+                    "user_input": "I need an automatic SUV under 15 lakh with good safety",
+                    "language": "en",
                     "dealership_id": "apex-kerala-01",
                 },
             )
             assert t1.status_code == 200
             d1 = t1.json()["data"]
             assert d1["intent"] == "vehicle_discovery"
-            assert "ഇന്ധന" in d1["response_text"]
+            assert "fuel" in d1["response_text"].lower()
             assert not d1["tool_results"]
             t2 = await ac.post(
                 "/api/v1/agents/turn",

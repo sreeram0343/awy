@@ -27,7 +27,7 @@ export interface ExecutedToolSummary {
 }
 
 interface LiveRecommendationPanelProps {
-  language: "en" | "ml";
+  language: "en";
   requirements: DiscoveryRequirements;
   intent?: string | null;
   activeAgent?: string | null;
@@ -93,13 +93,13 @@ export const LiveRecommendationPanel: React.FC<LiveRecommendationPanelProps> = (
 
   if (!requirements.max_price) {
     suggestions.push({
-      title: language === "ml" ? "ബജറ്റ് പങ്കിടൂ" : "Set your on-road budget",
+      title: "Set your on-road budget",
       subtitle: "e.g., Under ₹15 lakh with 5-year EMI",
       prompt: "My on-road budget is 15 lakh",
     });
   } else {
     suggestions.push({
-      title: language === "ml" ? "കൃത്യമായ EMI കണക്കാക്കൂ" : "Run full EMI & RTO breakdown",
+      title: "Run full EMI & RTO breakdown",
       subtitle: `Deterministic Kerala/state calculation for ${formatInr(requirements.max_price)}`,
       tab: "finance",
     });
@@ -107,14 +107,14 @@ export const LiveRecommendationPanel: React.FC<LiveRecommendationPanelProps> = (
 
   if (filledCoreSlots >= 3) {
     suggestions.push({
-      title: language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് ബുക്ക് ചെയ്യൂ" : "Coordinate a consented test drive",
+      title: "Coordinate a consented test drive",
       subtitle: "Check real dealership slot availability",
       tab: "test_drives",
     });
   }
 
   suggestions.push({
-    title: language === "ml" ? "സുരക്ഷയും മൈലേജും പരിശോധിക്കൂ" : "Check safety & mileage facts",
+    title: "Check safety & mileage facts",
     subtitle: "Sourced automotive verification via AWY",
     prompt: "What are key safety and mileage factors for family cars in this budget?",
   });
@@ -130,7 +130,7 @@ export const LiveRecommendationPanel: React.FC<LiveRecommendationPanelProps> = (
             Session
           </p>
           <h2 className="text-sm font-bold text-slate-900">
-            {language === "ml" ? "തത്സമയ നിർദ്ദേശങ്ങൾ" : "Your plan"}
+            Your plan
           </h2>
         </div>
         {intent && (

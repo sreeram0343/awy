@@ -9,7 +9,7 @@ export interface AuthCustomer {
   name: string;
   email?: string | null;
   picture?: string | null;
-  preferred_language: "en" | "ml" | string;
+  preferred_language: "en" | string;
   auth_provider: string;
 }
 
@@ -21,12 +21,12 @@ interface AuthContextValue {
   googleClientId: string | null;
   signInWithGoogleCredential: (
     credential: string,
-    preferredLanguage?: "en" | "ml",
+    preferredLanguage?: "en",
     rememberMe?: boolean
   ) => Promise<AuthCustomer>;
   signInWithGoogleAccessToken: (
     accessToken: string,
-    preferredLanguage?: "en" | "ml",
+    preferredLanguage?: "en",
     rememberMe?: boolean
   ) => Promise<AuthCustomer>;
   signOut: () => Promise<void>;
@@ -142,7 +142,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const exchangeGoogleToken = useCallback(
     async (
-      body: { credential?: string; access_token?: string; preferred_language?: "en" | "ml" },
+      body: { credential?: string; access_token?: string; preferred_language?: "en" },
       rememberMe = true
     ): Promise<AuthCustomer> => {
       const res = await fetch(`${API_V1_BASE}/auth/google`, {
@@ -169,13 +169,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const signInWithGoogleCredential = useCallback(
-    (credential: string, preferredLanguage: "en" | "ml" = "en", rememberMe = true) =>
+    (credential: string, preferredLanguage: "en" = "en", rememberMe = true) =>
       exchangeGoogleToken({ credential, preferred_language: preferredLanguage }, rememberMe),
     [exchangeGoogleToken]
   );
 
   const signInWithGoogleAccessToken = useCallback(
-    (accessToken: string, preferredLanguage: "en" | "ml" = "en", rememberMe = true) =>
+    (accessToken: string, preferredLanguage: "en" = "en", rememberMe = true) =>
       exchangeGoogleToken({ access_token: accessToken, preferred_language: preferredLanguage }, rememberMe),
     [exchangeGoogleToken]
   );

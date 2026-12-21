@@ -8,8 +8,8 @@ import { useAuth } from "./AuthProvider";
 interface TopHeaderProps {
   onOpenMobileMenu?: () => void;
   onOpenCommandPalette: () => void;
-  language: "en" | "ml";
-  setLanguage: (lang: "en" | "ml") => void;
+  language: "en";
+  setLanguage: (lang: "en") => void;
 }
 
 export const TopHeader: React.FC<TopHeaderProps> = ({
@@ -64,15 +64,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             }`}
           >
             EN
-          </button>
-          <button
-            type="button"
-            onClick={() => setLanguage("ml")}
-            className={`whitespace-nowrap rounded-md px-2.5 py-1 font-semibold transition ${
-              language === "ml" ? "bg-white text-indigo-700 shadow-2xs" : "text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            മലയാളം
           </button>
         </div>
 

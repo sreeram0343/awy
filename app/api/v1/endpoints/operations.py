@@ -174,7 +174,7 @@ async def run_real_agent_evaluation(
     staff: StaffCredential = Depends(require_manager),
     db: AsyncSession = Depends(get_db),
 ):
-    """Executes real LangGraph turns over representative English & Malayalam scenarios and persists results."""
+    """Executes real LangGraph turns over representative English scenarios and persists results."""
     if body.dealership_id and body.dealership_id != staff.dealership_id:
         raise HTTPException(403, "Dealership mismatch")
     run_id = uuid.uuid4()
@@ -187,8 +187,8 @@ async def run_real_agent_evaluation(
         },
         {
             "id": "EV-02",
-            "input": "15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
-            "language": "ml",
+            "input": "Find me a safe automatic SUV under 15 lakh",
+            "language": "en",
             "expected_intent": "vehicle_discovery",
         },
         {

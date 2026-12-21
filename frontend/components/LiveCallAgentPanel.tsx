@@ -8,7 +8,7 @@ interface LiveCallAgentPanelProps {
   compact: boolean;
   inCall: boolean;
   voiceState: VoiceLifecycleState;
-  language: "en" | "ml";
+  language: "en";
   isMuted: boolean;
   interimTranscript: string;
 
@@ -51,13 +51,13 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
   const secs = String(elapsedSeconds % 60).padStart(2, "0");
 
   const statusLabel: Record<VoiceLifecycleState, string> = {
-    Ready: language === "ml" ? "തയ്യാറാണ്" : "Ready",
-    Connecting: language === "ml" ? "ബന്ധിപ്പിക്കുന്നു..." : "Connecting live channel...",
-    Listening: language === "ml" ? "കേൾക്കുന്നു — സംസാരിക്കാം" : "Listening — speak naturally",
-    Processing: language === "ml" ? "പരിശോധിക്കുന്നു..." : "Thinking…",
-    Speaking: language === "ml" ? "AWY സംസാരിക്കുന്നു" : "AWY is speaking",
-    Interrupted: language === "ml" ? "തടസ്സപ്പെടുത്തി" : "Interrupted",
-    Error: language === "ml" ? "പിശക് സംഭവിച്ചു" : "Connection issue",
+    Ready: "Ready",
+    Connecting: "Connecting live channel...",
+    Listening: "Listening — speak naturally",
+    Processing: "Thinking…",
+    Speaking: "AWY is speaking",
+    Interrupted: "Interrupted",
+    Error: "Connection issue",
   };
 
   return (
@@ -73,7 +73,7 @@ export const LiveCallAgentPanel: React.FC<LiveCallAgentPanelProps> = ({
             <span className="font-mono text-xs text-slate-300">{mins}:{secs}</span>
           </div>
           <div className="text-xs text-indigo-100">
-            {interimTranscript || (language === "ml" ? "ഇടയ്ക്ക് സംസാരിക്കാം" : "Speak anytime to interrupt")}
+            {interimTranscript || "Speak anytime to interrupt"}
           </div>
         </div>
       </div>

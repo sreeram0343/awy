@@ -6,7 +6,7 @@ import { API_V1_BASE } from "../lib/api";
 interface AnalyticsViewProps {
   token: string;
   canRun: boolean;
-  language: "en" | "ml";
+  language: "en";
 }
 
 interface EvalSummary {
@@ -85,7 +85,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({ language, token, c
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-200/80 pb-5 gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-            {language === "ml" ? "അനലിറ്റിക്സ് & പെർഫോമൻസ്" : "Measured Agent Telemetry & Evaluations"}
+            Measured Agent Telemetry & Evaluations
           </h1>
           <p className="mt-1 text-xs text-slate-500">
             Live metrics derived strictly from persisted agent runs, tool records, and evaluation suites.

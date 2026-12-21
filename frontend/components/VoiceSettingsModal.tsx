@@ -6,8 +6,8 @@ import { API_V1_BASE } from "../lib/api";
 interface VoiceSettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  language: "en" | "ml";
-  setLanguage: (lang: "en" | "ml") => void;
+  language: "en";
+  setLanguage: (lang: "en") => void;
 }
 
 interface ElevenLabsConfig {
@@ -55,10 +55,7 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
   async function preview() {
     const signal = request.current?.signal;
     audio.current?.pause();
-    const sampleText =
-      language === "ml"
-        ? "നമസ്കാരം, ഞാൻ AWY ആണ്. നിങ്ങളുടെ വാഹന യാത്രയിൽ എങ്ങനെ സഹായിക്കാം?"
-        : "Hi there! I am AWY, your automotive advisor. How can I help with your vehicle journey today?";
+    const sampleText = "Hi there! I am AWY, your automotive advisor. How can I help with your vehicle journey today?";
 
     if (!config?.has_api_key || !config?.voice_id) {
       setMessage("ElevenLabs is not configured. Set ELEVENLABS_API_KEY and ELEVENLABS_VOICE_ID on the backend.");
@@ -132,11 +129,10 @@ export const VoiceSettingsModal: React.FC<VoiceSettingsModalProps> = ({
             id="voice-modal-lang"
             aria-label="Language"
             value={language}
-            onChange={(event) => setLanguage(event.target.value as "en" | "ml")}
+            onChange={(event) => setLanguage(event.target.value as "en")}
             className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800"
           >
             <option value="en">English (India)</option>
-            <option value="ml">മലയാളം (Malayalam)</option>
           </select>
         </div>
 

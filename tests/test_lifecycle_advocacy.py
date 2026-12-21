@@ -33,7 +33,7 @@ def test_section_11_tool_registry_completeness():
 async def test_section_18_full_customer_lifecycle_and_dealership_resolution(client, test_db):
     conv_id = f"e2e-lifecycle-{uuid.uuid4()}"
 
-    # 1. Pre-purchase discovery + commute advocacy (English & Malayalam)
+    # 1. Pre-purchase discovery + commute advocacy (English)
     resp_en = await client.post(
         "/api/v1/agents/turn",
         json={
@@ -53,8 +53,8 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
         "/api/v1/voice/text",
         json={
             "session_id": f"{conv_id}-ml",
-            "text": "15 ലക്ഷം രൂപയ്ക്ക് താഴെയുള്ള ഓട്ടോമാറ്റിക് SUV വേണം",
-            "language": "ml",
+            "text": "I need an automatic SUV under 15 lakh",
+            "language": "en",
         },
     )
     assert resp_voice.status_code == 200
@@ -87,7 +87,7 @@ async def test_section_18_full_customer_lifecycle_and_dealership_resolution(clie
             "name": "Meera Nair",
             "phone": "+919895112233",
             "email": "meera@example.com",
-            "preferred_language": "ml",
+            "preferred_language": "en",
         },
     )
     assert cust_resp.status_code == 200

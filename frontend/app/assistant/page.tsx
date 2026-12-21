@@ -35,7 +35,7 @@ function parseTabParam(raw: string | null): NavTab {
 function AssistantWorkspace() {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState<NavTab>(() => parseTabParam(searchParams.get("tab")));
-  const [language, setLanguage] = useState<"en" | "ml">("en");
+  const [language, setLanguage] = useState<"en">("en");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [conversation, setConversation] = useState<ConversationTurn[]>([]);

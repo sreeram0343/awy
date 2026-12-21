@@ -26,7 +26,7 @@ async def test_google_auth_issues_verified_session_token(client, monkeypatch):
 
     res = await client.post(
         "/api/v1/auth/google",
-        json={"credential": "fake-google-id-token-123", "preferred_language": "ml"},
+        json={"credential": "fake-google-id-token-123", "preferred_language": "en"},
     )
     assert res.status_code == 200
     payload = res.json()["data"]

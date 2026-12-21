@@ -25,7 +25,7 @@ export interface OwnedVehicleRecord {
 }
 
 interface MyVehiclesViewProps {
-  language: "en" | "ml";
+  language: "en";
   onAskAI: (prompt: string) => void;
   onOpenOwnershipSupport: () => void;
 }

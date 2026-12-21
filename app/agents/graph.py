@@ -23,17 +23,13 @@ from app.services.ownership_service import ownership_service
 from app.tools.registry import ExecutionContext, sanitize_untrusted_text, tool_executor
 
 
-def _is_malayalam(text: str, language: str) -> bool:
-    return language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in text)
-
-
 def _classify_intent(text: str) -> str:
     t = text.lower()
-    if any(k in t for k in ["complaint", "poor service", "poor dealership", "bad service", "billing issue", "defect", "dispute", "പരാതി"]):
+    if any(k in t for k in ["complaint", "poor service", "poor dealership", "bad service", "billing issue", "defect", "dispute"]):
         return "customer_resolution"
-    if any(k in t for k in ["service appointment", "book service", "schedule service", "test drive", "book a drive", "schedule a drive", "appointment", "slot", "ടെസ്റ്റ് ഡ്രൈവ്"]):
+    if any(k in t for k in ["service appointment", "book service", "schedule service", "test drive", "book a drive", "schedule a drive", "appointment", "slot"]):
         return "appointment_coordination"
-    if any(k in t for k in ["service due", "next service", "when should i service", "service my vehicle", "maintenance", "warranty", "recall", "brake fail", "airbag warning", "smoke from", "സർവീസ്", "വാറന്റി"]):
+    if any(k in t for k in ["service due", "next service", "when should i service", "service my vehicle", "maintenance", "warranty", "recall", "brake fail", "airbag warning", "smoke from"]):
         return "ownership_support"
     if any(k in t for k in ["human", "advisor", "agent", "representative", "manager", "call me", "talk to someone", "staff"]):
         return "human_handoff"
@@ -62,18 +58,17 @@ class AWYOrchestrator:
             text = state.get("user_input", "")
             # Answer from the checkpoint without advancing the pending question.
             if re.fullmatch(
-                r"(?:(?:please )?(?:what(?:'s| is| was) my (?:on[- ]road )?budget|"
+                r"(?:please )?(?:what(?:'s| is| was) my (?:on[- ]road )?budget|"
                 r"what budget did i (?:give you|mention|set)|(?:do you )?remember my budget|"
-                r"remind me (?:of|about) my budget)|എന്റെ ബജറ്റ് എത്ര(?:യാണ്|യായിരുന്നു)?)"
+                r"remind me (?:of|about) my budget)"
                 r"(?: again)?[.?!]*", text.strip(), re.I
             ):
                 reqs = dict(state.get("customer_requirements") or {})
                 amount = reqs.get("max_price")
-                ml = _is_malayalam(text, state.get("language", "en"))
                 if amount:
-                    reply = f"നിങ്ങളുടെ ബജറ്റ് ₹{amount:,.0f} ആണ്." if ml else f"Your budget is ₹{amount:,.0f}."
+                    reply = f"Your budget is ₹{amount:,.0f}."
                 else:
-                    reply = "നിങ്ങളുടെ ബജറ്റ് എത്രയാണ്?" if ml else "I don't have a budget yet. What is your limit?"
+                    reply = "I don't have a budget yet. What is your limit?"
                 return {
                     "step_count": step, "current_intent": "vehicle_discovery",
                     "customer_requirements": reqs, "budget": amount,
@@ -81,16 +76,12 @@ class AWYOrchestrator:
                     "final_response": reply,
                 }
             if state.get("web_search"):
-                ml = _is_malayalam(text, state.get("language", "en"))
+                ml = False
                 prior_evidence = state.get("retrieved_evidence") or []
                 search_resp = await web_search_service.search(text)
                 results_dicts = [r.model_dump() for r in search_resp.results]
                 if search_resp.error and not results_dicts:
-                    reply = (
-                        f"വെബ് തിരയൽ പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല: {search_resp.error}"
-                        if ml
-                        else f"I couldn't complete the web search right now: {search_resp.error}"
-                    )
+                    reply = f"I couldn't complete the web search right now: {search_resp.error}"
                 else:
                     reply = await voice_service.answer_with_web_search(
                         question=text,
@@ -114,7 +105,7 @@ class AWYOrchestrator:
             intent = _classify_intent(text)
             prior = state.get("customer_requirements") or {}
             if intent == "vehicle_discovery":
-                ml = _is_malayalam(text, state.get("language", "en"))
+                ml = False
                 reqs = dict(prior)
                 if shortlist.follow_up(text) and reqs.get("body_type") and reqs.get("max_price"):
                     reply, cards = shortlist.advise(reqs, text, "", ml)
@@ -159,9 +150,7 @@ class AWYOrchestrator:
                         annual_interest_rate=rate,
                     )
                     reply = (
-                        f"{state_code} സംസ്ഥാനത്ത് ₹{price:,.0f} എക്സ്-ഷോറൂം വിലയുള്ള വാഹനത്തിന് ഏകദേശം ₹{on_road['total_on_road_price']:,.0f} ഓൺ റോഡ് വിലയും ₹{dp:,.0f} ഡൗൺ പേയ്‌മെന്റോടെ {months} മാസത്തേക്ക് {rate:g}% പലിശയിൽ പ്രതിമാസം ₹{emi_res['monthly_emi']:,.2f} EMIയും വരും."
-                        if ml
-                        else f"For an ex-showroom price of ₹{price:,.0f} in {state_code}, the estimated on-road price is ₹{on_road['total_on_road_price']:,.0f} (including RTO & insurance). With ₹{dp:,.0f} down over {months} months at {rate:g}%, the estimated EMI is ₹{emi_res['monthly_emi']:,.2f}/month. Would you like to adjust the down payment or tenure?"
+                        f"For an ex-showroom price of ₹{price:,.0f} in {state_code}, the estimated on-road price is ₹{on_road['total_on_road_price']:,.0f} (including RTO & insurance). With ₹{dp:,.0f} down over {months} months at {rate:g}%, the estimated EMI is ₹{emi_res['monthly_emi']:,.2f}/month. Would you like to adjust the down payment or tenure?"
                     )
                     return {
                         "step_count": step,
@@ -182,7 +171,7 @@ class AWYOrchestrator:
                     }
                 if discovery.is_recommendation_or_comparison(text):
                     reqs = discovery.collect(text, prior)
-                    is_comparison = bool(re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b|താരതമ്യം", text.lower()))
+                    is_comparison = bool(re.search(r"\b(compare|vs\.?|versus|difference between|better between)\b", text.lower()))
                     if (not is_comparison and shortlist.matches(reqs)
                             and re.search(r"\b(suggest|recommend|shortlist|options|best)\b", text, re.I)
                             and not re.search(r"\b(latest|current|live|today|search|safest|mileage|seater)\b", text, re.I)):
@@ -321,8 +310,7 @@ class AWYOrchestrator:
                 cards = []
                 if discovery.needs_budget_unit(text, prior):
                     reqs = dict(prior)
-                    reply = ("ബജറ്റ് ലക്ഷത്തിലാണോ? തുക വ്യക്തമാക്കാമോ?" if ml else
-                             "Do you mean lakhs? Please repeat the budget with its currency unit.")
+                    reply = "Do you mean lakhs? Please repeat the budget with its currency unit."
                 else:
                     reply = discovery.respond(reqs, ml)
                     reply, cards = shortlist.advise(reqs, text, reply, ml)
@@ -484,7 +472,7 @@ class AWYOrchestrator:
             cat = reqs.get("category", "4W")
             fuel = reqs.get("fuel_type", "Petrol")
             t_low = text.lower()
-            is_warranty = "warranty" in t_low or "വാറന്റി" in text
+            is_warranty = "warranty" in t_low
 
             sched_res = await tool_executor.execute(
                 db,
@@ -586,7 +574,6 @@ class AWYOrchestrator:
             }
 
         async def verification_handoff_node(state: AWYGraphState) -> Dict[str, Any]:
-            ml = _is_malayalam(state.get("user_input", ""), state.get("language", "en"))
             intent = state.get("current_intent", "general")
             evidence = state.get("retrieved_evidence") or []
             tool_results = list(state.get("tool_results") or [])
@@ -609,11 +596,7 @@ class AWYOrchestrator:
                         "Safety-critical vehicle warning detected: do not attempt DIY repairs. Please pull over safely if driving, and I have escalated this immediately for qualified service engineer inspection."
                     )
                 else:
-                    msg = (
-                        "നിങ്ങളുടെ അഭ്യർത്ഥന ഞങ്ങളുടെ ഡീലർഷിപ്പ് സ്റ്റാഫിന് കൈമാറിയിട്ടുണ്ട്. ഉടൻ തന്നെ ഒരാൾ ബന്ധപ്പെടുന്നതാണ്."
-                        if ml
-                        else "I have escalated your request to an authorized dealership advisor. A team member will follow up with you shortly."
-                    )
+                    msg = "I have escalated your request to an authorized dealership advisor. A team member will follow up with you shortly."
                 return {
                     "execution_status": "escalated",
                     "final_response": msg,
@@ -682,11 +665,7 @@ class AWYOrchestrator:
             elif advocacy:
                 msg = " ".join(advocacy)
             else:
-                msg = (
-                    "നിങ്ങളുടെ വാഹന തിരയലോ EMI കണക്കുകൂട്ടലോ സർവീസ് സഹായമോ ഞാൻ ചെയ്യാം."
-                    if ml
-                    else "I can help with purchase planning, on-road/EMI estimates, test drives, service schedules, warranty coverage, or complaint resolution."
-                )
+                msg = "I can help with purchase planning, on-road/EMI estimates, test drives, service schedules, warranty coverage, or complaint resolution."
 
             return {
                 "execution_status": "completed",

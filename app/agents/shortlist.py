@@ -63,20 +63,14 @@ def advise(req: dict, text: str, question: str, ml: bool) -> tuple[str, list]:
     follow = follow_up(text)
     if not rows:
         if req.get("body_type") and req.get("max_price") and (follow or req.get("payment") == "full"):
-            return (("ഈ നിബന്ധനകൾക്ക് ഉറപ്പുള്ള വില ലഭ്യമല്ല. വെബ് തിരയൽ ഉപയോഗിച്ച് പ്രാദേശിക വില പരിശോധിക്കാം."
-                     if ml else "I have no verified local price matching all those preferences. Keep your limit. "
-                     "Use Web Search with your city for local options, or ask for a written on-road quote."), [])
+            return ("I have no verified local price matching all those preferences. Keep your limit. "
+                     "Use Web Search with your city for local options, or ask for a written on-road quote.", [])
         return question, []
     first, *rest = rows
     name = first["name"]
     other = rest[0]["name"] if rest else ""
     gap = rest[0]["price"] - first["price"] if rest else 0
     stage = req.get("pending")
-    if ml:
-        intro = f"ആദ്യം {name} നോക്കാം. കൊച്ചിയിലെ ഏകദേശ ഓൺ റോഡ് വില ₹{first['price']:,}."
-        if other:
-            intro += f" {other} കൂടി താരതമ്യം ചെയ്യാം."
-        return f"{intro} {question}", rows
     if re.search(r"dealer|checklist", text, re.I):
         return (f"For the {name}, ask for a written cash price with registration, insurance and optional "
                 "extras separated. Compare insurance independently. Confirm the build month and refundable "

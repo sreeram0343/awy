@@ -5,7 +5,7 @@ import { API_V1_BASE } from "../lib/api";
 import { useAuth } from "./AuthProvider";
 
 interface CustomerTestDrivesViewProps {
-  language: "en" | "ml";
+  language: "en";
 }
 
 interface SubmittedRequest {
@@ -125,7 +125,7 @@ export const CustomerTestDrivesView: React.FC<CustomerTestDrivesViewProps> = ({
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8">
       <div className="border-b border-slate-200 pb-5">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-          {language === "ml" ? "ടെസ്റ്റ് ഡ്രൈവ് അഭ്യർത്ഥന" : "Test Drive Requests"}
+          Test Drive Requests
         </h1>
         <p className="mt-1 text-sm text-slate-600">
           Choose a dealership and check a time before you book.

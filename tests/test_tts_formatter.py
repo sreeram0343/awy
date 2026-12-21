@@ -46,15 +46,6 @@ def test_automotive_units_acronyms_and_markdown_cleanup():
     assert "automatic" in spoken
     assert "manual" in spoken
     assert "estimated EMI: 15 thousand rupees per month at 9.5% per year" in spoken
-
-
-def test_malayalam_text_preserved_and_unit_safe():
-    raw = "### മികച്ച തിരഞ്ഞെടുപ്പ്: **Hyundai Exter** — ₹9.40 ലക്ഷം [1]"
-    spoken = format_for_tts(raw)
-    assert "മികച്ച തിരഞ്ഞെടുപ്പ്" in spoken
-    assert "ലക്ഷം" in spoken
-    assert "₹" not in spoken
-    assert "rupees" not in spoken.lower()
     assert "[1]" not in spoken
 
 

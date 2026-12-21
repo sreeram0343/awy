@@ -51,7 +51,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ isOpen, onClose }) => {
             <h4 className="mb-1 font-bold text-slate-900">About AWY — Agent With You</h4>
             <p className="text-slate-500 leading-relaxed">
               AWY is a voice-first automotive consultant for Indian car and motorcycle buyers,
-              supporting English and Malayalam vehicle discovery, side-by-side comparisons,
+              supporting English vehicle discovery, side-by-side comparisons,
               indicative on-road and EMI calculations, and consented test-drive coordination.
             </p>
           </div>

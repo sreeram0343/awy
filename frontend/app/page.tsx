@@ -26,7 +26,7 @@ export default function HomePage() {
       <div className="planet"><Orbit/></div>
     </main>
     <footer>
-      <span>English &nbsp; / &nbsp; മലയാളം</span>
+      <span>English</span>
       <Link href="/assistant?tab=settings">Privacy &amp; settings</Link>
       <Link href="/staff">Dealerships ↗</Link>
     </footer>

@@ -1240,7 +1240,7 @@ export function StaffPortal() {
                     Multilingual Regression Benchmark
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Executes real LangGraph scenarios covering English &amp; Malayalam discovery, EMI, handoff, ownership service, and complaints.
+                    Executes real LangGraph scenarios covering English discovery, EMI, handoff, ownership service, and complaints.
                   </p>
                 </div>
                 {isManager && (

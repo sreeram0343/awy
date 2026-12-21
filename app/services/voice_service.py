@@ -114,16 +114,6 @@ class VoiceService:
                 "category": "accuracy",
                 "notes": "Accurate synthesis and rapid tool execution.",
                 "language": "en"
-            },
-            {
-                "id": "fb-2",
-                "timestamp": "2026-10-21T08:15:00Z",
-                "query": "മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകളെക്കുറിച്ച് വിശദീകരിക്കാമോ?",
-                "response_text": "തീർച്ചയായും! മൾട്ടി-മോഡൽ റീസണിംഗ് മോഡലുകൾ ചിത്രങ്ങളും ടെക്സ്റ്റും ഒരേസമയം അപഗ്രഥിച്ച് കൃത്യമായ തീരുമാനങ്ങൾ കൈക്കൊള്ളാൻ സഹായിക്കുന്നു.",
-                "rating": "positive",
-                "category": "malayalam_fluency",
-                "notes": "Natural Malayalam phrasing.",
-                "language": "ml"
             }
         ]
         self._init_gemini()
@@ -300,7 +290,7 @@ class VoiceService:
         start_time = time.time()
         clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
 
-        lang_hint = "Malayalam (or Indian English automotive terms)" if language == "ml" else "Indian English (or Malayalam automotive terms)"
+        lang_hint = "Indian English"
         prompt = (
             f"Transcribe the spoken human speech verbatim in {lang_hint}. "
             "Use Indian currency spellings such as lakh and crore for spoken rupee amounts. "
@@ -346,7 +336,6 @@ class VoiceService:
         if intent in {"finance", "appointment_coordination", "customer_resolution", "ownership_support", "human_handoff"}:
             return draft_response
 
-        is_malayalam = language == "ml" or any("\u0d00" <= ch <= "\u0d7f" for ch in user_text)
         session = self.get_session(session_id) if session_id else None
 
         history_lines: List[str] = []
@@ -363,7 +352,7 @@ class VoiceService:
         prompt_parts.append(f"AUTHORITATIVE ORCHESTRATION OUTPUT:\n{draft_response}")
         system_instruction = self._with_guardrails(
             "You are AWY (Agent With You), a sharp, trustworthy male automotive advisor for Indian buyers. "
-            f"Respond ONLY in {'Malayalam (മലയാളം)' if is_malayalam else 'clear Indian English'}. "
+            "Respond ONLY in clear Indian English. "
             "RULES:\n"
             "1. Keep ALL numerical values, vehicle names, trim details, EMI figures, safety ratings, and tool facts faithful to the AUTHORITATIVE ORCHESTRATION OUTPUT.\n"
             "2. SPOKEN-TEXT FORMATTING (for text-to-speech): NEVER output currency symbols (₹, Rs, Rs., INR) or raw unformatted numbers (500000, 1200000). "
@@ -391,7 +380,7 @@ class VoiceService:
                     session.conversation_history.append({"role": "assistant", "content": spoken})
                     if len(session.conversation_history) > 12:
                         session.conversation_history = session.conversation_history[-12:]
-                logger.info("gemini.orchestrated_reply.success model=%s lang=%s", settings.GEMINI_MODEL, "ml" if is_malayalam else "en")
+                logger.info("gemini.orchestrated_reply.success model=%s lang=%s", settings.GEMINI_MODEL, "en")
                 return spoken
         except Exception as exc:
             logger.warning("gemini.orchestrated_reply.fallback kind=%s", type(exc).__name__)
@@ -438,8 +427,7 @@ class VoiceService:
                             "Do not invent exact showroom prices, specs, or dealership stock; keep advice grounded. "
                             "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000, 'kmpl', 'AMT'/'AT', slashes, or markdown bullets; "
                             "use natural spoken phrasing like '8.5 lakh rupees', '18 kilometers per liter', and 'automatic'. "
-                            "Close with one brief, buying-forward clarifying question. Respond in "
-                            + ("Malayalam." if ml else "English.")
+                            "Close with one brief, buying-forward clarifying question. Respond in English."
                         ),
                         temperature=0.3,
                         max_output_tokens=320,
@@ -451,11 +439,6 @@ class VoiceService:
             except Exception as exc:
                 logger.warning("Gemini conversational fallback failed: %s", type(exc).__name__)
 
-        if ml:
-            return (
-                "തീർച്ചയായും! മികച്ച വാഹനം തിരഞ്ഞെടുക്കാൻ സുരക്ഷാ റേറ്റിംഗ്, മൈലേജ്, പരിപാലന ചെലവ്, യാത്രാ ആവശ്യം എന്നിവ നോക്കാം. "
-                "നിങ്ങളുടെ കൃത്യമായ ബജറ്റും ഇഷ്ടമുള്ള ഇന്ധനവും പറയാമോ? അതുവഴി ഏറ്റവും അനുയോജ്യമായ ഓപ്ഷനുകളും EMIയും കണക്കാക്കാം."
-            )
         budget = reqs.get("max_price")
         budget_note = f" within your ₹{budget:,.0f} budget" if budget else ""
         return (
@@ -467,8 +450,7 @@ class VoiceService:
 
     async def answer_automotive_fact(self, question: str, ml: bool) -> str:
         """Send only the current automotive question, never the customer profile or history."""
-        unavailable = ("ഇപ്പോൾ ഈ വിവരം ഓൺലൈനിൽ സ്ഥിരീകരിക്കാൻ കഴിഞ്ഞില്ല." if ml else
-                       "Live web search couldn't verify that information right now.")
+        unavailable = "Live web search couldn't verify that information right now."
         if not self.gemini_client:
             return unavailable
         try:
@@ -482,8 +464,7 @@ class VoiceService:
                         "preferring manufacturer or government sources. "
                         "SPOKEN-TEXT RULE: Write currency and units in natural spoken form (e.g. '8.5 lakh rupees', '18 kilometers per liter'), "
                         "never ₹, Rs, Rs., INR, or raw unformatted digits. "
-                        "Never list stock or offers. Never take actions. Respond in "
-                        + ("Malayalam." if ml else "English.")
+                        "Never list stock or offers. Never take actions. Respond in English."
                     ),
                 ),
                 timeout=10,
@@ -505,11 +486,7 @@ class VoiceService:
         """Summarize retrieved web search results with inline citations."""
         active_results = results or prior_results or []
         if not active_results:
-            return (
-                "വെബ് തിരയലിൽ പ്രസക്തമായ ഫലങ്ങളൊന്നും ലഭിച്ചില്ല. ദയവായി മറ്റൊരു ചോദ്യം ശ്രമിക്കുക."
-                if ml
-                else "I couldn't find relevant web search results for that query. Please try rephrasing your question."
-            )
+            return "I couldn't find relevant web search results for that query. Please try rephrasing your question."
 
         context_lines = []
         for idx, item in enumerate(active_results, start=1):
@@ -538,7 +515,7 @@ class VoiceService:
                             "SPOKEN-TEXT RULE: NEVER output ₹, Rs, Rs., INR, raw numbers like 500000 or 1200000, 'kmpl', 'AMT'/'AT', slashes, "
                             "or robotic bullet/header dumps. Write natural spoken forms like '5 lakh rupees', '8.5 lakh rupees', "
                             "'12 thousand rupees', '18 kilometers per liter', and 'automatic'. "
-                            "End with one concise buying-forward next-step question. Respond in " + ("Malayalam." if ml else "English.")
+                            "End with one concise buying-forward next-step question. Respond in English."
                         ),
                     ),
                     timeout=15,
@@ -558,11 +535,7 @@ class VoiceService:
             raw_title = (item.get("title") or "").strip()
             return _re.split(r"\s*[|\-–]\s*(?:carwale|cardekho|autocar|zigwheels|autox|hindustan)", raw_title, flags=_re.IGNORECASE)[0].strip()
 
-        intro = (
-            "നിങ്ങളുടെ ചോദ്യത്തിനായി ഞാൻ കണ്ടെത്തിയ പ്രധാന വിവരങ്ങൾ:"
-            if ml
-            else "Here is what I found from live automotive sources for your query:"
-        )
+        intro = "Here is what I found from live automotive sources for your query:"
         bullets = []
         for idx, item in enumerate(active_results[:3], start=1):
             text_part = _clean_snippet(item)
@@ -570,11 +543,7 @@ class VoiceService:
                 bullets.append(f"• {text_part} [{idx}]")
         if not bullets:
             return await self.answer_conversational_automotive_query(question=question, ml=ml)
-        outro = (
-            "\n\nഇവയിൽ ഏതെങ്കിലും മോഡലിന്റെ ഓൺ റോഡ് വിലയോ EMIയോ കണക്കാക്കണോ, അതോ ടെസ്റ്റ് ഡ്രൈവ് നോക്കണോ?"
-            if ml
-            else "\n\nTell me which body style or specific model catches your eye, and I can run exact on-road & EMI estimates or check test-drive availability."
-        )
+        outro = "\n\nTell me which body style or specific model catches your eye, and I can run exact on-road & EMI estimates or check test-drive availability."
         return f"{intro}\n\n" + "\n".join(bullets) + outro
 
     async def answer_car_advisor_recommendations(
@@ -637,7 +606,7 @@ class VoiceService:
                 contents=prompt,
                 config=genai_types.GenerateContentConfig(
                     system_instruction=self._with_guardrails(
-                        base_advisor_prompt + " Respond in " + ("Malayalam." if ml else "English.")
+                        base_advisor_prompt + " Respond in English."
                     ),
                     temperature=0.25,
                     max_output_tokens=500,

@@ -588,9 +588,7 @@ async def _execute_ws_turn(websocket: WebSocket, session, user_text: str, lang: 
 async def _call_welcome(websocket: WebSocket, options: dict):
     """An interruptible greeting without creating a fake buyer turn or changing memory."""
     turn = options.get("turn_id")
-    words = ("നമസ്കാരം, ഞാൻ എവൈ. ഏത് കാറാണ് നിങ്ങൾ അന്വേഷിക്കുന്നത്?"
-             if options.get("language") == "ml" else
-             "Hi, I'm AWY. I'm listening. How can I help?")
+    words = "Hi, I'm AWY. I'm listening. How can I help?"
     try:
         await websocket.send_json({"type": "welcome", "text": words, "turn_id": turn})
         async for chunk in elevenlabs_service.stream_audio(words, pcm=True):
