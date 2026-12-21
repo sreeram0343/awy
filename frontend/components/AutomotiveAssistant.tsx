@@ -102,6 +102,15 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
   const [isMuted, setIsMuted] = useState(false);
   const mutedRef = useRef(false);
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const reportAudioFailure = (code?: string, detail?: string) => {
+    if (code === "quota_exceeded") {
+      mutedRef.current = true;
+      setIsMuted(true);
+      setVoiceError("ElevenLabs has insufficient voice credits. Keep speaking or typing for text replies. Unmute after credits renew.");
+    } else {
+      setVoiceError(detail || "ElevenLabs audio is currently unavailable. Response shown as text.");
+    }
+  };
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
   const [showInsightsMobile, setShowInsightsMobile] = useState(false);
@@ -300,7 +309,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
         } else if (event.type === "audio_unavailable") {
           busy = false;
           if (!mutedRef.current) {
-            setVoiceError(event.error_detail || "ElevenLabs audio is currently unavailable. Response shown as text.");
+            reportAudioFailure(event.code, event.error_detail);
           }
           if (!player.playing) setVoiceState("Listening");
         } else if (event.type === "error") {
@@ -383,11 +392,15 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
       setVoiceState("Processing");
       const timeout = window.setTimeout(() => controller.abort(), 20000);
       try {
-        const response = await fetch(`${API_V1_BASE}/voice/transcribe`, {
+        const requestTranscript = () => fetch(`${API_V1_BASE}/voice/transcribe`, {
           method: "POST", signal: controller.signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ audio_base64: wav, mime_type: "audio/wav", language }),
         });
+        let response = await requestTranscript();
+        if (response.status === 504 && !closed && transcription === controller && !controller.signal.aborted) {
+          response = await requestTranscript();
+        }
         if (closed || transcription !== controller) return;
         if (response.status === 503 && mic && !micDisabled) {
           releaseCapture?.();
@@ -583,7 +596,7 @@ export const AutomotiveAssistant: React.FC<AutomotiveAssistantProps> = ({
           return;
         }
         if (!data.audio_base64 || data.audio_provider !== "elevenlabs") {
-          setVoiceError(data.error_detail || "ElevenLabs audio is currently unavailable. Response shown as text.");
+          reportAudioFailure(data.provider_status, data.error_detail);
           setVoiceState("Ready");
           return;
         }

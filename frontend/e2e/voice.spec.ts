@@ -22,18 +22,24 @@ test("a microphone utterance reaches transcription without native recognition", 
     expect(bytes.toString("ascii", 0, 4)).toBe("RIFF");
     expect(bytes.readUInt32LE(40)).toBe(bytes.length - 44);
     clips++;
+    if (clips === 1) return route.fulfill({ status: 504, body: "" });
     await route.fulfill({ json: { data: { transcript: "Petrol automatic" } } });
   });
   const turns: string[] = [];
   await page.routeWebSocket("**/voice/stream/*", socket => socket.onMessage(raw => {
     const msg = JSON.parse(String(raw));
-    if (msg.type === "text_input") turns.push(msg.source + ":" + msg.text);
+    if (msg.type === "text_input") {
+      turns.push(msg.source + ":" + msg.text);
+      socket.send(JSON.stringify({ type: "audio_unavailable", code: "quota_exceeded", turn_id: msg.turn_id }));
+    }
   }));
   await page.goto("/assistant");
   await page.getByLabel("Speak to AWY").click();
   await expect.poll(() => turns).toEqual(["voice:Petrol automatic"]);
+  await expect(page.getByText(/insufficient voice credits/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Unmute Audio", exact: true })).toBeVisible();
   await page.getByText("End call", { exact: true }).click();
-  expect(clips).toBe(1);
+  expect(clips).toBe(2);
 });
 
 test("a muted Malayalam voice-agent turn returns its answer in the assistant", async ({ page }) => {
