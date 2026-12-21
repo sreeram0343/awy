@@ -476,12 +476,12 @@ export function StaffPortal() {
   if (!token || !access) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-12">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm animate-awy-modal">
+        <div className="staff-access w-full max-w-md bg-white p-7 animate-awy-modal">
           <div className="flex items-center gap-3">
             <AwyLogoMark size={36} />
             <div>
               <h1 className="text-lg font-bold text-slate-900">AWY Dealership Portal</h1>
-              <p className="text-xs text-slate-500">Authenticated Staff Operations Workspace</p>
+              <p className="text-xs text-slate-500">Staff access</p>
             </div>
           </div>
 
